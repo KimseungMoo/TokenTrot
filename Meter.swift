@@ -2,6 +2,7 @@ import SwiftUI
 import Cocoa
 import SQLite3
 
+let logRoots = [".gemini/antigravity-cli/conversations",".gemini/antigravity/conversations",".codex/sessions","Library/Application Support/orca/agy-sessions"]
 // Read only selected varint and length-delimited fields.
 struct Wire {
     var numbers = [Int:Int]()
@@ -34,7 +35,7 @@ struct Wire {
         }
     }
 }
-func agy(_ path:String, _ start:Int, _ metric:Int) -> Int? {
+func agy(_ path:String, _ start:Int, _ metric:Int, _ record: ((Int,Int,Int,Int,Int,String)->Void)? = nil) -> Int? {
     var db:OpaquePointer?, stmt:OpaquePointer?
     defer { sqlite3_finalize(stmt); sqlite3_close(db) }
     guard sqlite3_open_v2(FileManager.default.fileExists(atPath:path+"-wal") ? path : URL(fileURLWithPath:path).absoluteString+"?immutable=1",&db,SQLITE_OPEN_READONLY | SQLITE_OPEN_URI,nil) == SQLITE_OK else { return nil }
@@ -54,7 +55,9 @@ func agy(_ path:String, _ start:Int, _ metric:Int) -> Int? {
         let row = blob(stmt)
         guard let info = row.bytes[1], let usage = Wire(info).bytes[4],
               let ids = row.bytes[2] else { continue }
-        let fields = Wire(usage).numbers
+        let details = Wire(usage)
+        let fields = details.numbers
+        guard [2,3,5].allSatisfy({ (0...1_000_000_000).contains(fields[$0] ?? 0) }) else { continue }
         let input = (fields[2] ?? 0) + (fields[5] ?? 0)
         let output = fields[3] ?? 0
         let count = [output,input,input+output][metric]
@@ -67,7 +70,10 @@ func agy(_ path:String, _ start:Int, _ metric:Int) -> Int? {
         sqlite3_bind_int64(step,1,Int64(index))
         guard sqlite3_step(step)==SQLITE_ROW, let time = blob(step).bytes[1],
               let stamp = Wire(time).numbers[1] else { continue }
-        if stamp >= start { sum += count }
+        if stamp >= start {
+            sum += count
+            record?(index,stamp,input,output,fields[5] ?? 0,Wire(info).bytes[19].flatMap{String(data:$0,encoding:.utf8)} ?? "알 수 없음")
+        }
     }
 }
 
@@ -115,7 +121,7 @@ final class Reader {
         }
         var totals = [0,0,0,0]
         var seen = Set<String>()
-        for (kind,dir) in [".gemini/antigravity-cli/conversations",".gemini/antigravity/conversations",".codex/sessions","Library/Application Support/orca/agy-sessions"].enumerated() {
+        for (kind,dir) in logRoots.enumerated() {
             guard options.enabled[kind] else { continue }
             let root = home+"/"+dir
             guard let files = fm.enumerator(atPath:root) else { continue }
@@ -203,6 +209,8 @@ func horse(_ frame:Int) -> NSImage {
 final class Meter:NSObject {
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     let prefs=Preferences()
+    lazy var insights=Insights(prefs:prefs)
+    @objc func showHistory() { insights.open() }
     lazy var reader=Reader(prefs.options)
     var polling:Timer?
     lazy var window:NSWindow = {
@@ -243,6 +251,7 @@ final class Meter:NSObject {
             menu.addItem(row)
         }
         menu.addItem(.separator())
+        menu.addItem(withTitle:"사용 이력 및 AI 분석…",action:#selector(showHistory),keyEquivalent:"h").target=self
         menu.addItem(withTitle:"설정…",action:#selector(showSettings),keyEquivalent:",").target=self
         menu.addItem(withTitle:"TokenTrot 종료",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         item.menu=menu
@@ -298,6 +307,7 @@ final class Meter:NSObject {
         item.button?.toolTip=heading+"\n"+average
     }
 }
+#if !HISTORY_TEST
 @main
 struct TokenTrot {
     static func main() {
@@ -306,9 +316,13 @@ struct TokenTrot {
         app.setActivationPolicy(.accessory)
         let meter=Meter()
         meter.start()
-        if CommandLine.arguments.contains("--settings") {
+        if CommandLine.arguments.contains("--history") || (!UserDefaults.standard.bool(forKey:"setupDone") && !CommandLine.arguments.contains("--settings")) {
+            DispatchQueue.main.async { meter.showHistory() }
+        } else if CommandLine.arguments.contains("--settings") {
             DispatchQueue.main.async { meter.showSettings() }
         }
         withExtendedLifetime(meter) { app.run() }
     }
 }
+
+#endif

@@ -2,32 +2,21 @@
 
 [English](#tokentrot) | [한국어 가이드](#한국어-가이드)
 
-A lightweight macOS menu bar app that displays today's AI token usage and recent tokens-per-second rate alongside an animated running horse icon. Built natively with Swift, SwiftUI, Cocoa, SQLite3, and ServiceManagement with no external packages.
+A lightweight macOS menu bar app that displays today's AI token usage and recent tokens-per-second rate alongside an animated running horse icon, with local usage history and optional AI-assisted analysis in source builds. Built natively with Swift, SwiftUI, Charts, Cocoa, SQLite3, CryptoKit, Security, and ServiceManagement with no external packages.
 
 > Note: The in-app menu and settings labels are currently in Korean.
 
 ## Requirements
 
-- macOS (macOS 13 or later for `SMAppService` login items and grouped SwiftUI settings)
-- Homebrew (for installing the prebuilt universal app without needing a source build)
+- macOS (macOS 13 or later for `SMAppService` login items, SwiftUI `Charts`, and grouped SwiftUI settings)
+- Homebrew (for installing the prebuilt universal `v0.1.0` app without a source build)
 - Xcode Command Line Tools (`swiftc`, `codesign`): required to build from source (`xcode-select --install`)
 
 ## Install and Run
 
-### Homebrew (Recommended)
+> Note: **Usage History and AI Analysis are currently available in source builds only.** The existing Homebrew cask (`v0.1.0`) includes only the menu bar meter and settings.
 
-Installs the prebuilt universal app without needing a source build. Running `brew trust KimseungMoo/tap` is a one-time setup for this tap:
-
-```bash
-brew tap KimseungMoo/tap
-brew trust KimseungMoo/tap
-brew install --cask KimseungMoo/tap/token-trot
-open -a TokenTrot
-```
-
-> Note: The prebuilt app is ad-hoc signed and not notarized. On first launch, macOS Gatekeeper may block it; if so, allow it in **System Settings > Privacy & Security** and open it again.
-
-### Build from Source (Alternative)
+### Build from Source (Required for Usage History & AI Analysis)
 
 Requires Xcode Command Line Tools (`xcode-select --install`).
 
@@ -51,13 +40,29 @@ open TokenTrot.app
 
 What `build.sh` does:
 - Generates `TokenTrot.app/Contents/Info.plist` (`CFBundleIdentifier`: `local.sunmoo.TokenTrot`, `LSUIElement`: `true` so it runs without a Dock icon)
-- Compiles `Meter.swift` and `Settings.swift` with `swiftc -O`
+- Compiles `Meter.swift`, `Settings.swift`, `History.swift`, `Insights.swift`, and `Advisor.swift` with `swiftc -O`
 - Ad-hoc signs `TokenTrot.app` with `codesign --force -s -`
 - Runs `TokenTrot.app/Contents/MacOS/TokenTrot --check` to print today's token counts in order: `[agy CLI, Antigravity, Codex, Orca agy]`
 
 Optional CLI flags:
 - `TokenTrot.app/Contents/MacOS/TokenTrot --check`: Print today's counts for the four sources and exit.
+- `TokenTrot.app/Contents/MacOS/TokenTrot --history`: Launch the app and open the Usage History & AI Analysis window immediately.
 - `TokenTrot.app/Contents/MacOS/TokenTrot --settings`: Launch the app and open the Settings window immediately.
+
+> On first launch (unless `--settings` is passed), TokenTrot opens the Usage History & AI connection setup screen once. You can skip AI connection and still view local history.
+
+### Homebrew (`v0.1.0`, Menu Bar Meter & Settings Only)
+
+Installs the prebuilt universal `v0.1.0` app without needing a source build (does not include Usage History or AI Analysis). Running `brew trust KimseungMoo/tap` is a one-time setup for this tap:
+
+```bash
+brew tap KimseungMoo/tap
+brew trust KimseungMoo/tap
+brew install --cask KimseungMoo/tap/token-trot
+open -a TokenTrot
+```
+
+> Note: The prebuilt app is ad-hoc signed and not notarized. On first launch, macOS Gatekeeper may block it; if so, allow it in **System Settings > Privacy & Security** and open it again.
 
 ## Menu and Settings
 
@@ -65,6 +70,7 @@ Click the horse icon in the menu bar to view:
 - Today's total for the selected metric (`오늘 출력/입력/전체 · N 토큰`)
 - Per-source breakdown (`Orca · agy`, `agy CLI · 직접 실행`, `Antigravity`, `Codex`, or `끔` when disabled)
 - Recent rolling average (`최근 N초 평균 · X.X 토큰/초`) and metric note (`로컬 기록 기준`)
+- `사용 이력 및 AI 분석…` (`⌘H`): Open the Usage History & AI Analysis window (source build only)
 - `설정…` (`⌘,`): Open the Settings window (`TokenTrot 설정`)
 - `TokenTrot 종료` (`⌘Q`): Quit the app
 
@@ -83,6 +89,22 @@ Available options in Settings (`설정…`):
 - **로그인 시 TokenTrot 실행 (Launch at login)**: Registers or unregisters the app via `SMAppService.mainApp`.
 
 Settings are saved locally in `UserDefaults` under `local.sunmoo.TokenTrot`.
+
+## Usage History and AI Analysis (Source Build Only)
+
+Open via `사용 이력 및 AI 분석…` (`⌘H`) or `--history` to inspect past usage by period (`오늘`, `7일`, `30일`, `전체`), daily bar chart, grouping (`작업`, `프로젝트`, `모델`, `유형 추정`, `세션`, `서비스`), and search.
+
+- **Local storage**: Opening the history window incrementally caches parsed records in `~/Library/Application Support/TokenTrot/history.sqlite` (directory permissions `0700`). Each record stores timestamp, source, hashed 8-character session ID, project name, model, input/output/cached tokens, tool names/counts, and a first-line request excerpt (up to 120 characters with best-effort regex redaction to `[비공개]`; sensitive text may still remain).
+- **Incomplete log coverage**: Only existing local logs for enabled sources are indexed. Deleted, rotated, or unreadable upstream files are not recovered (skipped files are reported as an error count). Project names come from Codex `cwd` (`agy`/Antigravity/Orca entries default to `미분류`), and task categories or repeat/cache signals are heuristic review candidates rather than exact measurements.
+- **Deletion and reimport**: Clicking `이력 삭제` wipes `history.sqlite` (`PRAGMA secure_delete=ON; DELETE FROM history; VACUUM`) without touching original source logs. Clicking `새로고침` or reopening the history window reimports any local logs still present on disk.
+- **Optional AI connection**: Connecting an AI provider is optional (`연결 안 함` / `연결 건너뛰기` works for local history). Supported options:
+  - Existing local CLI login: `Codex CLI` (`codex`), `Claude Code` (`claude`), or `Antigravity CLI` (`agy`).
+  - API key via macOS Keychain: `OpenAI API 키 · Codex CLI` requires local `codex`, stores the key in macOS Keychain (`local.sunmoo.TokenTrot` / `openai`), incurs API charges, and can be cleared via `저장한 키 삭제`.
+  - CLI binaries are searched in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`. Model name can be left blank to use the CLI default.
+- **Manual editable preview and limitations**:
+  - AI analysis never runs automatically. Clicking `상위 작업 10건 분석` or a row's `분석` button opens an editable preview (`TextEditor`) so you can review and remove sensitive details before clicking `분석 요청 보내기`.
+  - Sending a request transmits the edited text to the selected external service via its local CLI, consuming quota or API billing.
+  - TokenTrot runs the CLI in an isolated `0700` temp directory with restricted environment variables, read-only/no-tool/ephemeral flags where supported, and a 120-second timeout. Antigravity plan mode can use tools to read additional files. The underlying CLI may append its own instructions or save conversation logs depending on its version and configuration.
 
 ## Launch at Login
 
@@ -104,14 +126,21 @@ Settings are saved locally in `UserDefaults` under `local.sunmoo.TokenTrot`.
      brew uninstall --cask KimseungMoo/tap/token-trot
      ```
      If built from source, delete `TokenTrot.app` (or the extracted `TokenTrot-main` / cloned `TokenTrot` directory).
-  4. Optionally remove saved preferences:
-     ```bash
-     defaults delete local.sunmoo.TokenTrot
-     ```
+  4. Optionally remove saved preferences, local history cache, and Keychain API key:
+     - Click `저장한 키 삭제` in the AI connection screen before quitting if you saved an OpenAI API key.
+     - Remove preferences and cached history:
+       ```bash
+       defaults delete local.sunmoo.TokenTrot
+       rm -rf "$HOME/Library/Application Support/TokenTrot"
+       ```
 
 ## Privacy and Aggregation Limitations
 
-- **Local and read-only**: TokenTrot makes no network requests and never modifies session files. SQLite databases are opened read-only, and Codex `.jsonl` logs are read sequentially from local disk. The app extracts token counters and timestamps from those local records; it does not store conversation contents.
+- **Source logs stay read-only**: TokenTrot never modifies upstream session files. SQLite databases are opened read-only, and Codex `.jsonl` logs are read sequentially from local disk.
+- **Local storage vs. network behavior**:
+  - The **menu bar meter** is completely local, makes no network requests, and does not store conversation contents.
+  - **Usage history** (source build) stores a local summary cache in `~/Library/Application Support/TokenTrot/history.sqlite`, including first-line request excerpts (up to 120 characters) and tool names/counts. Best-effort regex redaction does not guarantee all sensitive text is removed.
+  - **AI analysis** (source build) makes network requests **only** when you configure a provider and manually click `분석 요청 보내기` after reviewing the editable preview. An optional OpenAI API key is stored in macOS Keychain rather than `UserDefaults` or SQLite.
 - **Local paths read**:
   - `~/.gemini/antigravity-cli/conversations/*.db` (`agy CLI · 직접 실행`)
   - `~/.gemini/antigravity/conversations/*.db` (`Antigravity`)
@@ -126,30 +155,19 @@ Settings are saved locally in `UserDefaults` under `local.sunmoo.TokenTrot`.
 
 ## 한국어 가이드
 
-오늘 AI 토큰 사용량과 최근 초당 토큰 속도를 달리는 말 아이콘과 함께 macOS 메뉴 막대에 표시하는 초경량 네이티브 앱입니다. 외부 패키지 없이 Swift, SwiftUI, Cocoa, SQLite3, ServiceManagement 프레임워크만으로 빌드됩니다.
+오늘 AI 토큰 사용량과 최근 초당 토큰 속도를 달리는 말 아이콘과 함께 macOS 메뉴 막대에 표시하는 초경량 네이티브 앱입니다. 소스 빌드에서는 로컬 사용 이력과 선택적 AI 분석 기능도 함께 제공합니다. 외부 패키지 없이 Swift, SwiftUI, Charts, Cocoa, SQLite3, CryptoKit, Security, ServiceManagement 프레임워크만으로 빌드됩니다.
 
 ### 요구 사항
 
-- macOS (로그인 항목 `SMAppService` 및 그룹형 설정 화면 사용을 위해 macOS 13 이상 권장)
-- Homebrew (소스 빌드 없이 사전 빌드된 유니버설 앱 설치용)
+- macOS (로그인 항목 `SMAppService`, SwiftUI `Charts`, 그룹형 설정 화면 사용을 위해 macOS 13 이상 필요)
+- Homebrew (소스 빌드 없이 사전 빌드된 유니버설 `v0.1.0` 앱 설치용)
 - Xcode Command Line Tools (`swiftc`, `codesign`): 소스에서 직접 빌드할 때 필요 (`xcode-select --install`)
 
 ### 설치 및 실행
 
-#### Homebrew로 설치 (권장)
+> 안내: **사용 이력 및 AI 분석 기능은 현재 소스 빌드에서만 사용할 수 있습니다.** 기존 Homebrew cask(`v0.1.0`)에는 메뉴 막대 미터와 설정 기능만 포함되어 있습니다.
 
-소스 빌드 없이 사전 빌드된 유니버설 앱을 설치합니다. `brew trust KimseungMoo/tap`은 이 탭에 대해 처음 한 번만 설정하면 됩니다.
-
-```bash
-brew tap KimseungMoo/tap
-brew trust KimseungMoo/tap
-brew install --cask KimseungMoo/tap/token-trot
-open -a TokenTrot
-```
-
-> 안내: 사전 빌드 앱은 임시(ad-hoc) 서명되어 있으며 Apple 공증(notarization)을 받지 않았습니다. 최초 실행 시 macOS Gatekeeper 경고가 뜨면 **시스템 설정 > 개인정보 보호 및 보안**에서 실행을 허용한 뒤 다시 열어 주세요.
-
-#### 소스에서 빌드 (대안)
+#### 소스에서 빌드 (사용 이력·AI 분석 포함)
 
 Xcode Command Line Tools(`xcode-select --install`)가 필요합니다.
 
@@ -173,13 +191,29 @@ open TokenTrot.app
 
 `build.sh` 동작 내용:
 - `TokenTrot.app/Contents/Info.plist` 생성 (`CFBundleIdentifier`: `local.sunmoo.TokenTrot`, `LSUIElement`: `true`로 Dock 아이콘 없이 실행)
-- `Meter.swift`, `Settings.swift`를 `swiftc -O`로 컴파일
+- `Meter.swift`, `Settings.swift`, `History.swift`, `Insights.swift`, `Advisor.swift`를 `swiftc -O`로 컴파일
 - `codesign --force -s -`로 `TokenTrot.app` 로컬 서명
 - `TokenTrot.app/Contents/MacOS/TokenTrot --check` 실행 후 `[agy CLI 직접 실행, Antigravity, Codex, Orca agy]` 순서로 오늘 집계 배열 출력
 
 추가 실행 옵션:
 - `TokenTrot.app/Contents/MacOS/TokenTrot --check`: 4개 집계 대상의 오늘 토큰 수를 출력하고 종료합니다.
+- `TokenTrot.app/Contents/MacOS/TokenTrot --history`: 앱을 실행하면서 사용 이력 및 AI 분석 창을 바로 엽니다.
 - `TokenTrot.app/Contents/MacOS/TokenTrot --settings`: 앱을 실행하면서 설정 창을 바로 엽니다.
+
+> 최초 실행 시(`--settings`를 지정하지 않은 경우) 사용 이력 및 AI 연결 설정 화면이 한 번 열립니다. AI를 연결하지 않고 `연결 건너뛰기`를 선택해도 로컬 이력을 볼 수 있습니다.
+
+#### Homebrew로 설치 (`v0.1.0`, 메뉴 막대 미터·설정 전용)
+
+소스 빌드 없이 사전 빌드된 유니버설 `v0.1.0` 앱을 설치합니다(사용 이력 및 AI 분석 기능 미포함). `brew trust KimseungMoo/tap`은 이 탭에 대해 처음 한 번만 설정하면 됩니다.
+
+```bash
+brew tap KimseungMoo/tap
+brew trust KimseungMoo/tap
+brew install --cask KimseungMoo/tap/token-trot
+open -a TokenTrot
+```
+
+> 안내: 사전 빌드 앱은 임시(ad-hoc) 서명되어 있으며 Apple 공증(notarization)을 받지 않았습니다. 최초 실행 시 macOS Gatekeeper 경고가 뜨면 **시스템 설정 > 개인정보 보호 및 보안**에서 실행을 허용한 뒤 다시 열어 주세요.
 
 ### 메뉴 및 설정 사용법
 
@@ -187,6 +221,7 @@ open TokenTrot.app
 - 선택한 기준의 오늘 총량 (`오늘 출력/입력/전체 · N 토큰`)
 - 대상별 오늘 사용량 (`Orca · agy`, `agy CLI · 직접 실행`, `Antigravity`, `Codex`, 비활성 시 `끔`)
 - 최근 평균 속도 (`최근 N초 평균 · X.X 토큰/초`) 및 집계 기준 안내 (`로컬 기록 기준`)
+- `사용 이력 및 AI 분석…` (`⌘H`): 사용 이력 및 AI 분석 창 열기 (소스 빌드 전용)
 - `설정…` (`⌘,`): `TokenTrot 설정` 창 열기
 - `TokenTrot 종료` (`⌘Q`): 앱 종료
 
@@ -205,6 +240,22 @@ open TokenTrot.app
 - **로그인 시 TokenTrot 실행**: `SMAppService.mainApp`으로 로그인 자동 실행 등록/해제
 
 설정은 로컬 `UserDefaults` (`local.sunmoo.TokenTrot`)에 저장됩니다.
+
+### 사용 이력 및 AI 분석 (소스 빌드 전용)
+
+메뉴 막대의 `사용 이력 및 AI 분석…` (`⌘H`) 또는 `--history` 옵션으로 창을 열면 기간(`오늘`, `7일`, `30일`, `전체`), 일별 막대 차트, 묶음 기준(`작업`, `프로젝트`, `모델`, `유형 추정`, `세션`, `서비스`), 검색으로 과거 사용량을 확인할 수 있습니다.
+
+- **로컬 저장**: 이력 창을 열면 활성화된 서비스의 기존 로그를 증분 파싱해 `~/Library/Application Support/TokenTrot/history.sqlite`(`0700` 권한 디렉터리)에 저장합니다. 시각, 서비스, 해시된 8자리 세션 ID, 프로젝트명, 모델, 입력·출력·캐시 토큰 수, 도구 이름·호출 횟수, 요청 첫 줄 발췌(최대 120자, 기본 정규식으로 일부 패턴을 `[비공개]`로 치환하나 민감 정보가 남을 수 있음)가 기록됩니다.
+- **로그 범위 제한 및 추정치**: 현재 디스크에 남아 있는 활성화 대상의 로컬 로그만 집계합니다. 이미 삭제·회전되었거나 읽기에 실패한 파일은 포함되지 않습니다(실패 파일 수는 하단에 표시). 프로젝트명은 Codex `cwd` 기준으로만 추출되며(`agy` 계열은 `미분류`), 작업 유형과 반복 호출·비캐시 입력 신호는 정확한 판정이 아닌 검토 후보 추정치입니다.
+- **삭제 및 재수집**: `이력 삭제`를 누르면 `history.sqlite` 내용을 `PRAGMA secure_delete=ON; DELETE FROM history; VACUUM`으로 비웁니다. 원본 로그는 건드리지 않으며, `새로고침`을 누르거나 이력 창을 다시 열면 디스크에 남아 있는 원본 로그를 다시 읽습니다.
+- **선택적 AI 연결**: AI를 연결하지 않아도(`연결 안 함` / `연결 건너뛰기`) 이력 조회가 가능합니다. 지원하는 연결 방식은 다음과 같습니다.
+  - 로컬 CLI 로그인 사용: `Codex CLI` (`codex`), `Claude Code` (`claude`), `Antigravity CLI` (`agy`)
+  - macOS 키체인 API 키 사용: `OpenAI API 키 · Codex CLI`는 로컬 `codex` CLI가 필요하며, 키를 macOS 키체인(`local.sunmoo.TokenTrot` / `openai`)에 보관합니다. API 사용료가 발생하며 `저장한 키 삭제`로 언제든 지울 수 있습니다.
+  - CLI 실행 파일은 `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`에서 찾으며, 모델 이름을 비우면 각 CLI 기본값을 사용합니다.
+- **수동 편집 미리보기 및 한계**:
+  - AI 분석은 자동으로 실행되지 않습니다. `상위 작업 10건 분석` 또는 항목별 `분석`을 누르면 편집 가능한 미리보기(`TextEditor`)가 열리며, 민감한 내용을 직접 지운 뒤 `분석 요청 보내기`를 눌러야 전송됩니다.
+  - 요청을 보내면 편집한 텍스트가 선택한 로컬 CLI를 통해 외부 서비스로 전송되며, 해당 서비스의 사용량 또는 API 요금이 차감됩니다.
+  - 호출 시 `0700` 임시 디렉터리, 제한된 환경 변수, 읽기 전용·도구 비활성화·임시 세션 플래그(지원 범위 내), 120초 제한 시간을 적용하지만, Antigravity 계획 모드에서는 도구로 추가 파일을 읽을 수 있으며 CLI 버전이나 설정에 따라 자체 지침이 추가되거나 대화 기록이 저장될 수 있습니다.
 
 ### 로그인 자동 실행
 
@@ -226,14 +277,21 @@ open TokenTrot.app
      brew uninstall --cask KimseungMoo/tap/token-trot
      ```
      소스에서 빌드한 경우 `TokenTrot.app` 또는 압축을 푼 `TokenTrot-main`(클론한 경우 `TokenTrot`) 폴더를 삭제합니다.
-  4. 저장된 설정까지 지우려면 아래 명령을 실행합니다.
-     ```bash
-     defaults delete local.sunmoo.TokenTrot
-     ```
+  4. 저장된 설정, 로컬 이력 캐시, 키체인 API 키까지 지우려면:
+     - OpenAI API 키를 저장했다면 종료 전에 AI 연결 화면에서 `저장한 키 삭제`를 누릅니다.
+     - 설정과 이력 캐시를 삭제합니다.
+       ```bash
+       defaults delete local.sunmoo.TokenTrot
+       rm -rf "$HOME/Library/Application Support/TokenTrot"
+       ```
 
 ### 개인정보 및 집계 제한
 
-- **로컬 읽기 전용**: 네트워크 통신을 하지 않으며 기존 세션 파일을 수정하지 않습니다. SQLite DB는 읽기 전용으로 열고, Codex `.jsonl` 로그는 로컬에서 순차 읽기만 수행합니다. 로컬 기록에서 토큰 수치와 타임스탬프를 추출하며 대화 본문을 별도로 저장하지 않습니다.
+- **원본 로그 읽기 전용**: 기존 세션 파일은 수정하지 않습니다. SQLite DB는 읽기 전용으로 열고, Codex `.jsonl` 로그는 로컬에서 순차 읽기만 수행합니다.
+- **로컬 저장 및 네트워크 동작**:
+  - **메뉴 막대 미터**는 네트워크 통신을 하지 않으며 대화 본문을 저장하지 않습니다.
+  - **사용 이력**(소스 빌드)은 `~/Library/Application Support/TokenTrot/history.sqlite`에 토큰 수, 도구 이름·횟수, 모델·프로젝트명, 요청 첫 줄 일부(최대 120자)를 로컬 캐시로 저장합니다. 기본 정규식 치환만으로 모든 민감 정보가 제거되지는 않습니다.
+  - **AI 분석**(소스 빌드)은 연결을 설정하고 편집 미리보기를 검토한 뒤 `분석 요청 보내기`를 눌렀을 때만 선택한 로컬 CLI를 통해 외부로 데이터를 전송합니다. 선택적 OpenAI API 키는 `UserDefaults`나 SQLite가 아닌 macOS 키체인에 저장됩니다.
 - **읽는 로컬 경로**:
   - `~/.gemini/antigravity-cli/conversations/*.db` (`agy CLI · 직접 실행`)
   - `~/.gemini/antigravity/conversations/*.db` (`Antigravity`)
