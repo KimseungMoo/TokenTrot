@@ -17,7 +17,7 @@ struct Brief {
     }
     init(_ text:String) {
         let lines=text.split(whereSeparator:\.isNewline).map { $0.trimmingCharacters(in:.whitespaces) }.filter{ !$0.isEmpty }
-        usage=lines.last?.hasPrefix("분석 사용량 ·") == true ? lines.last! : ""
+        usage=(lines.last?.hasPrefix("분석 사용량 ·") == true || lines.last?.hasPrefix("분석 방식 ·") == true) ? lines.last! : ""
         let content=usage.isEmpty ? lines : Array(lines.dropLast())
         headline=content.first ?? "분석 완료"
         action=content.dropFirst().first ?? ""
@@ -31,11 +31,25 @@ final class AnalysisRun:NSObject,ObservableObject,UNUserNotificationCenterDelega
     @Published var result:Brief?
     @Published var error=""
     @Published var scope=""
+    @Published var stage=""
+    @Published var engine=""
+    @Published var startedAt:Date?
+    @Published var items=[Usage]()
     @Published var notify=false
     @Published var notice=""
     private var generation=0
+    private var activeProcess:Process?
+    func cancel() {
+        generation+=1
+        if let proc=activeProcess, proc.isRunning { proc.terminate() }
+        activeProcess=nil
+        running=false; stage=""; startedAt=nil; error=""
+    }
     func discard() {
         generation+=1
+        if let proc=activeProcess, proc.isRunning { proc.terminate() }
+        activeProcess=nil
+        running=false; stage=""; startedAt=nil; items=[]
         result=nil; error=""; notice=""
         if Bundle.main.bundleIdentifier != nil {
             let center=UNUserNotificationCenter.current()
@@ -50,10 +64,22 @@ final class AnalysisRun:NSObject,ObservableObject,UNUserNotificationCenterDelega
         if !enabled { notify=false; return }
         let center=UNUserNotificationCenter.current()
         center.delegate=self
-        center.requestAuthorization(options:[.alert]) { allowed,_ in
-            DispatchQueue.main.async {
-                self.notify=allowed
-                if !allowed { self.notice="시스템 설정에서 TokenTrot 알림을 허용하세요." }
+        center.getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .authorized, .provisional:
+                DispatchQueue.main.async { self.notify=true; self.notice="" }
+            case .denied:
+                DispatchQueue.main.async {
+                    self.notify=false
+                    self.notice="macOS 알림 권한이 꺼져 있어요. 시스템 설정에서 TokenTrot 알림을 허용해 주세요."
+                }
+            default:
+                center.requestAuthorization(options:[.alert]) { allowed,_ in
+                    DispatchQueue.main.async {
+                        self.notify=allowed
+                        if !allowed { self.notice="macOS 알림 권한이 꺼져 있어요. 시스템 설정에서 TokenTrot 알림을 허용해 주세요." }
+                    }
+                }
             }
         }
     }
@@ -63,16 +89,37 @@ final class AnalysisRun:NSObject,ObservableObject,UNUserNotificationCenterDelega
     func userNotificationCenter(_ center:UNUserNotificationCenter,didReceive response:UNNotificationResponse,withCompletionHandler completionHandler:@escaping ()->Void) {
         DispatchQueue.main.async { self.open?(); completionHandler() }
     }
-    func send(_ draft:String,provider:Int,model:String,label:String) {
+    func applyAutoResult(_ brief:Brief,scope:String,items:[Usage]) {
+        guard !running else { return }
+        self.result=brief; self.scope=scope; self.items=items; self.error=""
+    }
+    func send(_ draft:String,provider:Int,model:String,label:String,items:[Usage]=[]) {
         guard !running else { return }
         discard()
         let ticket=generation
-        running=true; scope=label
-        DispatchQueue.global(qos:.userInitiated).async {
-            let answer=Result { try Advisor.analyze(draft,provider:provider,model:model) }
+        running=true; scope=label; startedAt=Date(); self.items=items
+        engine=provider==0 ? Advisor.onDeviceLabel : "\(Advisor.providers[provider]) · \(model.isEmpty ? "기본 모델" : model)"
+        stage=provider==0 ? "로컬 패턴 진단 중" : "\(Advisor.providers[provider]) 실행 준비 중"
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            let answer=Result {
+                try Advisor.analyze(draft,provider:provider,model:model,onStart:{ proc in
+                    DispatchQueue.main.async {
+                        guard let self, self.generation==ticket, self.running else {
+                            if proc.isRunning { proc.terminate() }
+                            return
+                        }
+                        self.activeProcess=proc
+                    }
+                },onStage:{ text in
+                    DispatchQueue.main.async {
+                        guard let self, self.generation==ticket, self.running else { return }
+                        self.stage=text
+                    }
+                })
+            }
             DispatchQueue.main.async {
-                self.running=false
-                guard self.generation==ticket else { return }
+                guard let self, self.generation==ticket else { return }
+                self.running=false; self.stage=""; self.startedAt=nil; self.activeProcess=nil
                 switch answer {
                 case .failure(let failure): self.error=failure.localizedDescription
                 case .success(let text):
@@ -100,6 +147,9 @@ final class Insights {
         self.prefs=prefs; flags=prefs.options.enabled
         alerts=UsageAlerts(prefs)
         run.open={ [weak self] in self?.open() }
+        alerts.onDiagnosis={ [weak self] brief,scope,items in
+            self?.run.applyAutoResult(brief,scope:scope,items:items)
+        }
         UNUserNotificationCenter.current().delegate=run
     }
     func checkSources() {
@@ -129,7 +179,7 @@ final class Insights {
 }
 extension Notification.Name { static let refreshHistory=Notification.Name("refreshHistory") }
 
-let historyQueue=DispatchQueue(label:"local.sunmoo.TokenTrot.history",qos:.utility)
+let historyQueue=DispatchQueue(label:"dev.sunmoo.TokenTrot.history",qos:.utility)
 
 struct HistoryView:View {
     @ObservedObject var prefs:Preferences
@@ -153,6 +203,7 @@ struct HistoryView:View {
     @State var message=""
     @State var secret=""
     @State var draft=""
+    @State var pendingItems=[Usage]()
     @State var search=""
     @State var analysis=false
     let groups=["작업","프로젝트","모델","유형 추정","세션","서비스"]
@@ -198,7 +249,7 @@ struct HistoryView:View {
             if setup || !done { connection }
             else if analysis { review }
             else { dashboard(selected) }
-            if !run.notice.isEmpty { Text(run.notice).foregroundStyle(.secondary) }
+            if !run.notice.isEmpty && !analysis { Text(run.notice).foregroundStyle(.orange) }
             if !message.isEmpty { Text(message).foregroundStyle(.secondary).textSelection(.enabled) }
         }.padding(22).frame(minWidth:780,minHeight:600)
         .sheet(isPresented:Binding(get:{inspected != nil},set:{if !$0 { inspected=nil }})) {
@@ -216,9 +267,9 @@ struct HistoryView:View {
         }
         .onAppear { refresh() }
         .onReceive(NotificationCenter.default.publisher(for:.refreshHistory)) { _ in refresh() }
-        .onChange(of:prefs.options.enabled) { _ in draft=""; inspected=nil; analysis=false; refresh() }
+        .onChange(of:prefs.options.enabled) { _ in draft=""; pendingItems=[]; inspected=nil; analysis=false; refresh() }
         .alert("저장한 이력을 삭제할까요?",isPresented:$confirm) {
-            Button("삭제",role:.destructive) { rows=[]; draft=""; run.discard(); alerts.reset(); refresh(clear:true) }
+            Button("삭제",role:.destructive) { rows=[]; draft=""; pendingItems=[]; run.discard(); alerts.reset(); refresh(clear:true) }
             Button("취소",role:.cancel) {}
         } message: { Text("원본 로그는 유지됩니다. 다음 자동 점검이나 이력 창을 열 때 다시 집계합니다.") }
     }
@@ -230,16 +281,18 @@ struct HistoryView:View {
             Picker("분석 방법",selection:$provider) {
                 ForEach(Advisor.providers.indices,id:\.self) { i in Text(Advisor.providers[i]).tag(i) }
             }.onChange(of:provider) { _ in model=""; secret=""; message="" }
-            if provider>0 {
-                Text(provider==4 ? "로컬 Codex CLI가 필요합니다. 키는 macOS 키체인에 보관하며 API 사용료가 발생합니다." : "해당 CLI에 먼저 로그인하세요. 분석 시 선택한 서비스에 데이터가 전송되고 사용량이 차감됩니다.")
+            if provider==0 {
+                Text("외부 연결 없이 이 Mac 안에서 캐시율·세션 누적·상위 편중·도구 반복 패턴을 즉시 진단해요. 데이터가 외부로 나가지 않고 요금도 들지 않아요.")
+            } else {
+                Text(provider==4 ? "로컬 Codex CLI로 실제 요청 문구와 작업 습관까지 심층 분석해요. 키는 macOS 키체인에 보관하며 API 사용료가 발생합니다." : "해당 CLI에 먼저 로그인하세요. 실제 요청 문구와 작업 습관의 맥락까지 심층 분석하며, 선택한 서비스로 데이터가 전송되고 사용량이 차감됩니다.")
                 TextField("모델 이름 (비우면 CLI 기본값)",text:$model)
                 if provider==4 { SecureField("OpenAI API 키 (저장한 키 사용 시 비워 두세요)",text:$secret) }
             }
-            Text("알림을 허용하면 앱 실행 중 15분마다 수치를 집계합니다. 자동 알림에서 주기를 설정할 수 있습니다. AI 분석은 전송 버튼을 누를 때만 실행합니다. 연결하지 않아도 이력을 확인할 수 있습니다.").foregroundStyle(.secondary)
+            Text("알림을 허용하면 앱 실행 중 15분마다 수치를 집계합니다. 자동 알림에서 주기를 설정할 수 있습니다. 분석은 실행 버튼을 누를 때만 동작합니다.").foregroundStyle(.secondary)
             HStack {
                 Button("저장한 키 삭제") { do { try Advisor.save(""); secret=""; message="저장한 키를 삭제했습니다." } catch { message=error.localizedDescription } }
                 Spacer()
-                Button("연결 건너뛰기") { provider=0; finish() }
+                Button("기본값으로 시작") { provider=0; finish() }
                 Button("저장하고 이력 보기") {
                     do {
                         if provider>0 { _=try Advisor.executable(provider) }
@@ -257,7 +310,7 @@ struct HistoryView:View {
     func finish() {
         UserDefaults.standard.set(provider,forKey:"advisor")
         UserDefaults.standard.set(model,forKey:"advisorModel")
-        done=true; setup=false; message=""; secret=""; run.result=nil; draft=""
+        done=true; setup=false; message=""; secret=""; run.result=nil; draft=""; pendingItems=[]
         DispatchQueue.main.async { alerts.restart(); refresh() }
     }
     var measure:String { ["새 입력","전체","출력"][metric] }
@@ -267,12 +320,10 @@ struct HistoryView:View {
         return n.formatted()
     }
     func prepare(_ data:[Usage]) {
-        if provider==0 { setup=true; return }
-        let candidates=data.filter{ !$0.request.hasPrefix("TokenTrot 분석.") }.prefix(10)
+        let candidates=Array(data.filter{ !$0.request.hasPrefix("TokenTrot 분석.") }.prefix(10))
         guard !candidates.isEmpty else { message="이전 분석 요청은 재분석에서 제외합니다."; return }
-        draft=candidates.enumerated().map { n,u in
-            "\(n+1). \(sources[u.source]) · \(u.model) · \(u.title)\n입력 \(u.input) (캐시 \(u.cached), 새 입력 \(u.uncached)) · 출력 \(u.output) · \(u.calls)"
-        }.joined(separator:"\n\n")
+        draft=Advisor.buildDraft(candidates:candidates,allRows:matching)
+        pendingItems=candidates
         scope=(data.count==1 ? "선택한 작업 · "+data[0].date.formatted(date:.abbreviated,time:.shortened) : "\(days==0 ? "전체 기간" : "최근 \(days)일") · \(measure) 상위 \(candidates.count)건")
         message=""; analysis=true
     }
@@ -282,26 +333,52 @@ struct HistoryView:View {
                 Button("‹ 이력") { analysis=false }
                 Text(scope).font(.headline)
                 Spacer()
-                Text("\(Advisor.providers[provider]) · \(model.isEmpty ? "기본 모델" : model)").foregroundStyle(.secondary)
+                Text(provider==0 ? "앱 내 분석 · \(Advisor.onDeviceLabel)" : "\(Advisor.providers[provider]) · \(model.isEmpty ? "기본 모델" : model)").foregroundStyle(.secondary)
             }
-            Text("보낼 내용을 확인하세요").font(.title2.bold())
-            Text("민감한 내용은 지울 수 있습니다. CLI가 자체 지침을 추가하거나 대화를 저장할 수 있습니다.").foregroundStyle(.secondary)
+            Text(provider==0 ? "분석할 내용을 확인하세요" : "보낼 내용을 확인하세요").font(.title2.bold())
+            Text(provider==0 ? "이 Mac 안에서만 분석하며 외부로 전송되지 않아요. 필요하면 내용을 편집할 수 있어요." : "민감한 내용은 지울 수 있습니다. CLI가 자체 지침을 추가하거나 대화를 저장할 수 있습니다.").foregroundStyle(.secondary)
             if provider==3 { Text("Antigravity 계획 모드에서는 도구로 추가 파일을 읽을 수 있습니다.").foregroundStyle(.orange) }
             TextEditor(text:$draft).font(.body).padding(8).background(.background,in:RoundedRectangle(cornerRadius:10))
             HStack {
                 Toggle("완료 알림에 권장 행동 한 줄 표시",isOn:Binding(get:{run.notify},set:run.setNotifications))
                 Spacer()
-                Button("분석 요청 보내기") {
-                    run.send(draft,provider:provider,model:model.trimmingCharacters(in:.whitespacesAndNewlines),label:scope)
+                Button(provider==0 ? "앱 내 분석 실행" : "분석 요청 보내기") {
+                    run.send(draft,provider:provider,model:model.trimmingCharacters(in:.whitespacesAndNewlines),label:scope,items:pendingItems)
                     analysis=false
-                }.buttonStyle(.borderedProminent).disabled(run.running || draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || provider==0)
+                }.buttonStyle(.borderedProminent).disabled(run.running || draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            }
+            if !run.notice.isEmpty {
+                HStack(spacing:10) {
+                    Text(run.notice).font(.callout).foregroundStyle(.orange)
+                    Spacer()
+                    Button("알림 설정 열기") {
+                        if let url=URL(string:"x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }.controlSize(.small)
+                }
             }
             Text("알림에 작업 내용이 보일 수 있습니다. 이 설정은 앱을 종료하면 꺼집니다.").font(.caption).foregroundStyle(.secondary)
         }
     }
     @ViewBuilder var summary:some View {
         if run.running {
-            HStack { ProgressView().controlSize(.small); Text("\(run.scope) 분석 중 · 창을 닫아도 계속됩니다.") }
+            VStack(alignment:.leading,spacing:6) {
+                HStack(spacing:8) {
+                    ProgressView().controlSize(.small)
+                    Text(run.scope).font(.headline)
+                    Spacer()
+                    if let start=run.startedAt {
+                        TimelineView(.periodic(from:start,by:1)) { ctx in
+                            Text("\(max(0,Int(ctx.date.timeIntervalSince(start))))초 경과")
+                                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                    }
+                    Button("취소") { run.cancel() }.controlSize(.small)
+                }
+                Text("\(run.engine) · \(run.stage.isEmpty ? "분석 중" : run.stage) · 창을 닫아도 계속 진행돼요.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(12).background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
         } else if !run.error.isEmpty {
             HStack { Text(run.error).foregroundStyle(.orange); Spacer(); Button("다시 검토") { analysis=true }.disabled(draft.isEmpty) }
         } else if let brief=run.result {
@@ -322,11 +399,22 @@ struct HistoryView:View {
                         VStack(alignment:.leading,spacing:14) {
                             Text(brief.headline).font(.title2.bold())
                             Text(brief.action).font(.headline).foregroundStyle(Color.accentColor)
-                            Text(brief.detail)
+                            Text(brief.detail).lineSpacing(4)
                             Text(brief.usage).font(.caption).foregroundStyle(.secondary)
                         }.frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
                     }
-                }.padding(24).frame(width:540,height:330)
+                    if let top=run.items.max(by:{ $0.uncached<$1.uncached }) {
+                        Divider()
+                        HStack {
+                            Text("가장 큰 작업 · \(top.title)").font(.caption).lineLimit(1).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("작업 상세 보기") {
+                                detail=false
+                                DispatchQueue.main.async { inspected=top }
+                            }.controlSize(.small)
+                        }
+                    }
+                }.padding(24).frame(width:580,height:400)
             }
         }
     }
@@ -348,7 +436,7 @@ struct HistoryView:View {
                 Button { refresh() } label:{Image(systemName:"arrow.clockwise")}.help("새로고침").disabled(busy)
                 Button { alertOptions=true } label:{ Label("자동 알림",systemImage:"bell") }
                     .popover(isPresented:$alertOptions) { AlertOptions(alerts:alerts) }
-                Button("AI 연결") { setup=true; message="" }.disabled(run.running)
+                Button("분석 설정") { setup=true; message="" }.disabled(run.running)
                 Menu {
                     Button("이력 삭제",role:.destructive) { confirm=true }.disabled(busy || run.running)
                 } label:{ Image(systemName:"ellipsis.circle") }.frame(width:44)

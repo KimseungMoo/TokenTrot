@@ -39,7 +39,7 @@ open TokenTrot.app
 ```
 
 What `build.sh` does:
-- Copies `AppIcon.icns` into `TokenTrot.app/Contents/Resources/` and generates `TokenTrot.app/Contents/Info.plist` (`CFBundleIdentifier`: `local.sunmoo.TokenTrot`, `CFBundleIconFile`: `AppIcon.icns`, `LSUIElement`: `true` so it runs without a Dock icon)
+- Copies `AppIcon.icns` into `TokenTrot.app/Contents/Resources/` and generates `TokenTrot.app/Contents/Info.plist` (`CFBundleIdentifier`: `dev.sunmoo.TokenTrot`, `CFBundleIconFile`: `AppIcon.icns`, `LSUIElement`: `true` so it runs without a Dock icon)
 - Compiles `Meter.swift`, `Settings.swift`, `History.swift`, `Insights.swift`, `Advisor.swift`, and `Alerts.swift` with `swiftc -O`
 - Ad-hoc signs `TokenTrot.app` with `codesign --force -s -`
 - Runs `TokenTrot.app/Contents/MacOS/TokenTrot --check` to print today's token counts in order: `[agy CLI, Antigravity, Codex, Orca agy]`
@@ -88,7 +88,7 @@ Available options in Settings (`설정…`):
 - **말 애니메이션 (Horse animation)**: `끄기`, `느리게` (0.5x), `보통` (1.0x, default), or `빠르게` (2.0x).
 - **로그인 시 TokenTrot 실행 (Launch at login)**: Registers or unregisters the app via `SMAppService.mainApp`.
 
-Settings are saved locally in `UserDefaults` under `local.sunmoo.TokenTrot`.
+Settings are saved locally in `UserDefaults` under `dev.sunmoo.TokenTrot`.
 
 ## Usage History and AI Analysis (Source Build Only)
 
@@ -104,7 +104,7 @@ Open via `사용 이력 및 AI 분석…` (`⌘H`) or `--history` to inspect pas
   - **Permissions and privacy**: Requests macOS notification permission when enabled (`알림 설정 열기` opens System Settings > Notifications if denied). Automatic alerts run locally with **no AI calls** and show **numeric counts/ratios only** (no task text, prompts, or project names). Clicking a notification opens the history window. You can also run an immediate check with `지금 점검`. If a background check encounters unreadable log files, it marks the summary as partial and skips spike detection for that check.
 - **Optional AI connection**: Connecting an AI provider is optional (`연결 안 함` / `연결 건너뛰기` works for local history). Supported options:
   - Existing local CLI login: `Codex CLI` (`codex`), `Claude Code` (`claude`), or `Antigravity CLI` (`agy`).
-  - API key via macOS Keychain: `OpenAI API 키 · Codex CLI` requires local `codex`, stores the key in macOS Keychain (`local.sunmoo.TokenTrot` / `openai`), incurs API charges, and can be cleared via `저장한 키 삭제`.
+  - API key via macOS Keychain: `OpenAI API 키 · Codex CLI` requires local `codex`, stores the key in macOS Keychain (`dev.sunmoo.TokenTrot` / `openai`), incurs API charges, and can be cleared via `저장한 키 삭제`.
   - CLI binaries are searched in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`. Model name can be left blank to use the CLI default.
 - **Manual editable preview, results, and notifications**:
   - AI analysis never runs automatically. Clicking `상위 작업 N건 분석` (up to 10 items, excluding prior `TokenTrot 분석.` requests) or a row's `분석` button opens an editable preview (`TextEditor`) so you can review and remove sensitive details before clicking `분석 요청 보내기`.
@@ -137,7 +137,7 @@ Open via `사용 이력 및 AI 분석…` (`⌘H`) or `--history` to inspect pas
      - Click `저장한 키 삭제` in the AI connection screen before quitting if you saved an OpenAI API key.
      - Remove preferences and cached history:
        ```bash
-       defaults delete local.sunmoo.TokenTrot
+       defaults delete dev.sunmoo.TokenTrot
        rm -rf "$HOME/Library/Application Support/TokenTrot"
        ```
 
@@ -197,7 +197,7 @@ open TokenTrot.app
 ```
 
 `build.sh` 동작 내용:
-- `AppIcon.icns`를 `TokenTrot.app/Contents/Resources/`에 복사하고 `TokenTrot.app/Contents/Info.plist` 생성 (`CFBundleIdentifier`: `local.sunmoo.TokenTrot`, `CFBundleIconFile`: `AppIcon.icns`, `LSUIElement`: `true`로 Dock 아이콘 없이 실행)
+- `AppIcon.icns`를 `TokenTrot.app/Contents/Resources/`에 복사하고 `TokenTrot.app/Contents/Info.plist` 생성 (`CFBundleIdentifier`: `dev.sunmoo.TokenTrot`, `CFBundleIconFile`: `AppIcon.icns`, `LSUIElement`: `true`로 Dock 아이콘 없이 실행)
 - `Meter.swift`, `Settings.swift`, `History.swift`, `Insights.swift`, `Advisor.swift`, `Alerts.swift`를 `swiftc -O`로 컴파일
 - `codesign --force -s -`로 `TokenTrot.app` 로컬 서명
 - `TokenTrot.app/Contents/MacOS/TokenTrot --check` 실행 후 `[agy CLI 직접 실행, Antigravity, Codex, Orca agy]` 순서로 오늘 집계 배열 출력
@@ -246,7 +246,7 @@ open -a TokenTrot
 - **말 애니메이션**: `끄기`, `느리게` (0.5배), `보통` (1배, 기본값), `빠르게` (2배)
 - **로그인 시 TokenTrot 실행**: `SMAppService.mainApp`으로 로그인 자동 실행 등록/해제
 
-설정은 로컬 `UserDefaults` (`local.sunmoo.TokenTrot`)에 저장됩니다.
+설정은 로컬 `UserDefaults` (`dev.sunmoo.TokenTrot`)에 저장됩니다.
 
 ### 사용 이력 및 AI 분석 (소스 빌드 전용)
 
@@ -262,7 +262,7 @@ open -a TokenTrot
   - **알림 권한 및 개인정보**: 자동 알림이 켜지면 macOS 알림 권한을 요청하며, 거부된 경우 `알림 설정 열기` 버튼으로 시스템 설정의 알림 화면을 열 수 있습니다. 자동 알림은 로컬에서만 동작해 **AI 호출이 없고**, 본문에는 **숫자와 배율만 표시**하며 작업 내용·프롬프트·프로젝트명은 넣지 않습니다. 알림을 클릭하면 이력 창이 열리며 `지금 점검`으로 즉시 확인할 수 있습니다. 백그라운드 점검 중 일부 로그를 읽지 못하면 요약에 누락을 표시하고 급증 판단은 보류합니다.
 - **선택적 AI 연결**: AI를 연결하지 않아도(`연결 안 함` / `연결 건너뛰기`) 이력 조회가 가능합니다. 지원하는 연결 방식은 다음과 같습니다.
   - 로컬 CLI 로그인 사용: `Codex CLI` (`codex`), `Claude Code` (`claude`), `Antigravity CLI` (`agy`)
-  - macOS 키체인 API 키 사용: `OpenAI API 키 · Codex CLI`는 로컬 `codex` CLI가 필요하며, 키를 macOS 키체인(`local.sunmoo.TokenTrot` / `openai`)에 보관합니다. API 사용료가 발생하며 `저장한 키 삭제`로 언제든 지울 수 있습니다.
+  - macOS 키체인 API 키 사용: `OpenAI API 키 · Codex CLI`는 로컬 `codex` CLI가 필요하며, 키를 macOS 키체인(`dev.sunmoo.TokenTrot` / `openai`)에 보관합니다. API 사용료가 발생하며 `저장한 키 삭제`로 언제든 지울 수 있습니다.
   - CLI 실행 파일은 `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`에서 찾으며, 모델 이름을 비우면 각 CLI 기본값을 사용합니다.
 - **수동 편집 미리보기, 결과 표시 및 알림**:
   - AI 분석은 자동으로 실행되지 않습니다. `상위 작업 N건 분석`(이전 분석 요청 제외 최대 10건) 또는 항목별 `분석`을 누르면 편집 가능한 미리보기(`TextEditor`)가 열리며, 민감한 내용을 직접 지운 뒤 `분석 요청 보내기`를 눌러야 전송됩니다.
@@ -295,7 +295,7 @@ open -a TokenTrot
      - OpenAI API 키를 저장했다면 종료 전에 AI 연결 화면에서 `저장한 키 삭제`를 누릅니다.
      - 설정과 이력 캐시를 삭제합니다.
        ```bash
-       defaults delete local.sunmoo.TokenTrot
+       defaults delete dev.sunmoo.TokenTrot
        rm -rf "$HOME/Library/Application Support/TokenTrot"
        ```
 

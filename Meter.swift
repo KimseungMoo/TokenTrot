@@ -310,7 +310,18 @@ final class Meter:NSObject {
 #if !HISTORY_TEST
 @main
 struct TokenTrot {
+    static func migrateLegacyDefaults() {
+        let d=UserDefaults.standard
+        guard !d.bool(forKey:"migratedFromLocal") else { return }
+        if let old=UserDefaults(suiteName:"local.sunmoo.TokenTrot") {
+            for key in ["options","advisor","advisorModel","setupDone","digestHours","spikeAlerts","alertSchedule"] {
+                if d.object(forKey:key) == nil, let value=old.object(forKey:key) { d.set(value,forKey:key) }
+            }
+        }
+        d.set(true,forKey:"migratedFromLocal")
+    }
     static func main() {
+        migrateLegacyDefaults()
         if CommandLine.arguments.contains("--check") { print(Reader(.load()).sample()); return }
         let app=NSApplication.shared
         app.setActivationPolicy(.accessory)
