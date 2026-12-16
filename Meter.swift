@@ -142,22 +142,58 @@ final class Reader {
 
 func horse(_ frame:Int) -> NSImage {
     let image = NSImage(size:NSSize(width:27,height:19),flipped:false) { _ in
-        NSColor.black.setFill()
-        let y = frame == 2 ? 1 : 0
-        func rect(_ x:Int,_ h:Int,_ w:Int,_ z:Int) {
-            NSRect(x:x,y:h+y,width:w,height:z).fill()
+        NSColor.black.set()
+        let lift:CGFloat = [0,1,0.6,0,-0.5,-0.4,0,0.5,0.9][frame]
+        func p(_ x:CGFloat,_ y:CGFloat) -> NSPoint { NSPoint(x:x,y:y+lift) }
+        // Each pair of points describes a knee or hock, then a hoof.
+        let strides:[[CGFloat]] = [
+            [6,5,5.5,1, 10,5,12,1, 15,5,14,1, 18,5,18.5,1],
+            [5,5,1,4, 8,4,4,2, 19,5,22,2, 21,6,25,6],
+            [5,5,2,3, 8,4,6,1, 18,5,20,1, 21,6,24,4],
+            [6,5,4,2, 9,4,10,1, 16,5,16,1, 20,5,22,1],
+            [7,5,7,1, 10,5,12,2, 15,5,14,2, 18,5,18,1],
+            [8,5,10,1, 11,5,13,2, 18,5,15,4, 18,4,16,1],
+            [8,5,11,2, 11,5,14,1, 20,6,18,4, 17,5,15,3],
+            [8,5,10,1, 11,4,12,1, 20,7,22,4, 18,5,15,4],
+            [6,5,4,1, 9,4,8,1, 21,7,25,5, 19,5,18,2]
+        ]
+        let pose=strides[frame]
+        for (i,x) in [8.0,10,16,17.5].enumerated() {
+            let j=i*4
+            let leg=NSBezierPath()
+            leg.move(to:p(x,9))
+            leg.line(to:p(pose[j],pose[j+1]))
+            leg.line(to:NSPoint(x:pose[j+2],y:pose[j+3]))
+            leg.lineWidth=1.45
+            leg.lineJoinStyle = .round
+            leg.lineCapStyle = .round
+            leg.stroke()
         }
-        rect(6,7,13,6); rect(8,6,8,1)
-        rect(16,10,5,5); rect(18,14,5,2); rect(18,16,1,2)
-        rect(21,12,4,2); rect(23,11,2,1)
-        rect(15,13,2,1); rect(14,12,2,1)
-        for i in 0..<5 { rect(5-i,11-i*(frame==0 ? 1:0),1,2) }
-        let poses = [[-1,1,0,2],[-4,-2,2,5],[-5,0,-2,4],[0,3,-4,0],[3,-2,-3,3]]
-        for (j,x) in [7,10,15,17].enumerated() {
-            let dx = poses[frame][j]
-            let length = frame==0 ? 6 : 6-abs(dx)/2
-            for i in 0...length { rect(x+dx*i/length,7-i,2,1) }
+        let body=NSBezierPath()
+        func line(_ x:CGFloat,_ y:CGFloat) { body.line(to:p(x,y)) }
+        func curve(_ a:CGFloat,_ b:CGFloat,_ c:CGFloat,_ d:CGFloat,_ x:CGFloat,_ y:CGFloat) {
+            body.curve(to:p(x,y),controlPoint1:p(a,b),controlPoint2:p(c,d))
         }
+        body.move(to:p(7,11))
+        if frame==0 {
+            curve(3,12,5,6,1,4)
+            curve(6,4,4,9,7,9)
+        } else {
+            curve(4,13,3,10+lift,0.3,11+lift)
+            curve(2,7,5,11,7,9)
+        }
+        curve(6,7,8,5,11,7)
+        curve(14,6,18,5,19,9)
+        line(21,12)
+        line(24.6,10.6)
+        curve(25.6,10.5,26.4,12,25.6,12.8)
+        line(22,16); line(22.2,18); line(20,16.4)
+        curve(17,16.7,16,14,13,14)
+        line(16,13.4); line(12.5,12); line(15,12)
+        curve(13,10,9,14,7,11)
+        body.close()
+        body.fill()
+        NSGraphicsContext.current?.cgContext.clear(CGRect(x:21.1,y:13.8+lift,width:1,height:1))
         return true
     }
     image.isTemplate=true
@@ -193,7 +229,7 @@ final class Meter:NSObject {
         poll()
         polling=Timer.scheduledTimer(withTimeInterval:Double(prefs.options.interval),repeats:true) { [weak self] _ in self?.poll() }
     }
-    let frames=(0...4).map(horse)
+    let frames=(0...8).map(horse)
     var history=[(Date,Int)]()
     var speed=0.0
     var phase=0.0
@@ -238,9 +274,9 @@ final class Meter:NSObject {
         history.append((now,total))
         speed=Double(total-history[0].1)/seconds
         if speed>0 && o.motion>0 && timer==nil {
-            timer=Timer.scheduledTimer(withTimeInterval:0.08/o.motion,repeats:true) { _ in
+            timer=Timer.scheduledTimer(withTimeInterval:0.04/o.motion,repeats:true) { _ in
                 self.phase += min(1,0.22+sqrt(self.speed)/12)
-                self.item.button?.image=self.frames[1+Int(self.phase)%4]
+                self.item.button?.image=self.frames[1+Int(self.phase)%(self.frames.count-1)]
             }
         } else if speed==0 {
             timer?.invalidate(); timer=nil
