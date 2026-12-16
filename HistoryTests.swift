@@ -47,6 +47,11 @@ import Foundation
         let brief=Brief("입력이 큽니다.\n범위를 좁히세요.\n\n자료는 일부입니다.\n\n분석 사용량 · 150 토큰")
         precondition(brief.action=="범위를 좁히세요." && brief.detail=="자료는 일부입니다." && brief.usage.hasSuffix("150 토큰"))
         precondition(Brief("한 줄만 반환").action.isEmpty)
+        let offer="짧은 질문은 새 대화에서 시작해 볼까요?"
+        precondition(Brief("요약\n"+offer+"\n근거").notification==offer)
+        let long=Brief("요약\n"+String(repeating:"긴 문장 ",count:20)+"해 볼까요?\n근거")
+        precondition(long.notification.count<=42 && long.notification.hasSuffix("?") && long.action.count>42)
+        precondition(Brief("관찰\n필요한 파일만 지정한다.").notification.hasSuffix("?"))
         var sample=first[0]
         sample.tools=["5000":5,"false":7,"read_file":2]
         precondition(sample.calls=="read_file ×2" && sample.uncached==40)
@@ -63,14 +68,14 @@ import Foundation
         precondition(UsagePulse(baseline+[task(0,99999)],now:noon).spike==nil)
         precondition(UsagePulse(baseline+[task(0,1,6000)],now:noon).spike?.contains("출력")==true)
         var schedule=AlertSchedule(last:noon.addingTimeInterval(-10800))
-        precondition(schedule.next(pulse,now:noon,hours:3,spikes:true)?.0=="사용량 급증")
+        precondition(schedule.next(pulse,now:noon,hours:3,spikes:true)?.1==pulse.spike)
         let saved=try JSONEncoder().encode(schedule)
         schedule=try JSONDecoder().decode(AlertSchedule.self,from:saved)
         let later=noon.addingTimeInterval(10800)
         precondition(schedule.next(pulse,now:later,hours:3,spikes:true)==nil)
         let bigger=UsagePulse(baseline+[task(0,120000)],now:later)
         precondition(schedule.next(bigger,now:later,hours:0,spikes:true)==nil)
-        precondition(schedule.next(bigger,now:later,hours:3,spikes:true)?.0=="사용량 요약")
+        precondition(schedule.next(bigger,now:later,hours:3,spikes:true)?.1==bigger.summary)
         print("History and alert checks passed")
     }
 }

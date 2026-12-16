@@ -8,6 +8,13 @@ struct Brief {
     let action:String
     let detail:String
     let usage:String
+    var notification:String {
+        // Keep the complete suggestion in the result if it does not fit the banner.
+        guard action.count<=42, action.hasSuffix("까요?") || action.hasSuffix("어때요?") else {
+            return "이번 작업에서 눈에 띈 점을 함께 살펴볼까요?"
+        }
+        return action
+    }
     init(_ text:String) {
         let lines=text.split(whereSeparator:\.isNewline).map { $0.trimmingCharacters(in:.whitespaces) }.filter{ !$0.isEmpty }
         usage=lines.last?.hasPrefix("분석 사용량 ·") == true ? lines.last! : ""
@@ -73,8 +80,8 @@ final class AnalysisRun:NSObject,ObservableObject,UNUserNotificationCenterDelega
                     self.result=brief
                     guard self.notify else { return }
                     let content=tokenTrotNotification()
-                    content.title="TokenTrot · 분석 완료"
-                    content.body=String((brief.action.isEmpty ? brief.headline : brief.action).prefix(64))
+                    content.title="TokenTrot · 분석을 마쳤어요"
+                    content.body=brief.notification
                     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:"latest-analysis",content:content,trigger:nil)) { error in
                         if error != nil { DispatchQueue.main.async { self.notice="알림을 보내지 못했습니다. 결과는 이력에서 확인하세요." } }
                     }

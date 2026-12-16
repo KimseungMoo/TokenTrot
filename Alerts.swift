@@ -57,9 +57,9 @@ struct AlertSchedule:Codable {
         let alert:(String,String)
         if spikes,let body=pulse.spike,spikeDate.map({Calendar.current.isDate($0,inSameDayAs:now)}) != true {
             spikeDate=now
-            alert=("사용량 급증",body)
+            alert=("평소보다 사용량이 늘었어요",body)
         } else if hours>0, now.timeIntervalSince(last)>=Double(hours)*3600, pulse.total>(sameDay ? total : 0) {
-            alert=("사용량 요약",pulse.summary)
+            alert=("오늘 사용량이에요",pulse.summary)
         } else { return nil }
         last=now; total=pulse.total
         return alert
