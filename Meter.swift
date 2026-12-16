@@ -259,7 +259,7 @@ final class Meter:NSObject {
         item.button?.font = .monospacedDigitSystemFont(ofSize:12,weight:.medium)
         item.button?.image=frames[0]
         rows[0].title="오늘 출력량 확인 중…"
-        prefs.changed = { [weak self] in self?.configure() }
+        prefs.changed = { [weak self] in self?.insights.checkSources(); self?.configure() }
         configure()
     }
     func poll() {

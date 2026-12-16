@@ -1,13 +1,102 @@
 import SwiftUI
 import Charts
 
+import UserNotifications
+
+struct Brief {
+    let headline:String
+    let action:String
+    let detail:String
+    let usage:String
+    init(_ text:String) {
+        let lines=text.split(whereSeparator:\.isNewline).map { $0.trimmingCharacters(in:.whitespaces) }.filter{ !$0.isEmpty }
+        usage=lines.last?.hasPrefix("분석 사용량 ·") == true ? lines.last! : ""
+        let content=usage.isEmpty ? lines : Array(lines.dropLast())
+        headline=content.first ?? "분석 완료"
+        action=content.dropFirst().first ?? ""
+        detail=content.dropFirst(2).joined(separator:"\n")
+    }
+}
+
+// Kept by the menu bar app so closing the window doesn't lose an in-flight result.
+final class AnalysisRun:NSObject,ObservableObject,UNUserNotificationCenterDelegate {
+    @Published var running=false
+    @Published var result:Brief?
+    @Published var error=""
+    @Published var scope=""
+    @Published var notify=false
+    @Published var notice=""
+    private var generation=0
+    func discard() {
+        generation+=1
+        result=nil; error=""; notice=""
+        if Bundle.main.bundleIdentifier != nil {
+            let center=UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers:["latest-analysis"])
+            center.removeDeliveredNotifications(withIdentifiers:["latest-analysis"])
+
+        }
+    }
+    var open:(()->Void)?
+    func setNotifications(_ enabled:Bool) {
+        notice=""
+        if !enabled { notify=false; return }
+        let center=UNUserNotificationCenter.current()
+        center.delegate=self
+        center.requestAuthorization(options:[.alert]) { allowed,_ in
+            DispatchQueue.main.async {
+                self.notify=allowed
+                if !allowed { self.notice="시스템 설정에서 TokenTrot 알림을 허용하세요." }
+            }
+        }
+    }
+    func userNotificationCenter(_ center:UNUserNotificationCenter,willPresent notification:UNNotification,withCompletionHandler completionHandler:@escaping (UNNotificationPresentationOptions)->Void) {
+        completionHandler([.banner])
+    }
+    func userNotificationCenter(_ center:UNUserNotificationCenter,didReceive response:UNNotificationResponse,withCompletionHandler completionHandler:@escaping ()->Void) {
+        DispatchQueue.main.async { self.open?(); completionHandler() }
+    }
+    func send(_ draft:String,provider:Int,model:String,label:String) {
+        guard !running else { return }
+        discard()
+        let ticket=generation
+        running=true; scope=label
+        DispatchQueue.global(qos:.userInitiated).async {
+            let answer=Result { try Advisor.analyze(draft,provider:provider,model:model) }
+            DispatchQueue.main.async {
+                self.running=false
+                guard self.generation==ticket else { return }
+                switch answer {
+                case .failure(let failure): self.error=failure.localizedDescription
+                case .success(let text):
+                    let brief=Brief(text)
+                    self.result=brief
+                    guard self.notify else { return }
+                    let content=UNMutableNotificationContent()
+                    content.title="TokenTrot · 분석 완료"
+                    content.body=String((brief.action.isEmpty ? brief.headline : brief.action).prefix(64))
+                    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:"latest-analysis",content:content,trigger:nil)) { error in
+                        if error != nil { DispatchQueue.main.async { self.notice="알림을 보내지 못했습니다. 결과는 이력에서 확인하세요." } }
+                    }
+                }
+            }
+        }
+    }
+}
+
 final class Insights {
+    let run=AnalysisRun()
     let prefs:Preferences
-    init(prefs:Preferences) { self.prefs=prefs }
+    private var flags:[Bool]
+    init(prefs:Preferences) { self.prefs=prefs; flags=prefs.options.enabled }
+    func checkSources() {
+        if flags != prefs.options.enabled { flags=prefs.options.enabled; run.discard() }
+    }
     var window:NSWindow?
     func open() {
+        run.open={ [weak self] in self?.open() }
         if window == nil {
-            let w=NSWindow(contentViewController:NSHostingController(rootView:HistoryView(prefs:prefs)))
+            let w=NSWindow(contentViewController:NSHostingController(rootView:HistoryView(prefs:prefs,run:run)))
             w.title="TokenTrot · 사용 이력 및 AI 분석"
             w.styleMask=[.titled,.closable,.resizable,.miniaturizable]
             w.setContentSize(NSSize(width:850,height:660)); w.center()
@@ -41,12 +130,15 @@ struct HistoryView:View {
     @State var limit=40
     @State var setup=false
     @State var busy=false
-    @State var analyzing=false
+    @ObservedObject var run:AnalysisRun
+    @State var metric=0
+    @State var scope=""
+    @State var detail=false
+    @State var inspected:Usage?
     @State var confirm=false
     @State var message=""
     @State var secret=""
     @State var draft=""
-    @State var report=""
     @State var search=""
     @State var analysis=false
     let groups=["작업","프로젝트","모델","유형 추정","세션","서비스"]
@@ -61,7 +153,7 @@ struct HistoryView:View {
         let cal=Calendar.current, now=Date()
         let end=cal.date(byAdding:.day,value:-days,to:now)!
         let start=cal.date(byAdding:.day,value:1-days,to:cal.startOfDay(for:end))!
-        let previous=matching.filter{$0.date>=start && $0.date<=end}.reduce(0){$0+$1.total}
+        let previous=matching.filter{$0.date>=start && $0.date<=end}.reduce(0){$0+amount($1)}
         guard previous>0 else { return "이전 기간 기록 없음" }
         let difference=Double(sum-previous)/Double(previous)
         return "직전 동기간 대비 " + (difference>0 ? "+" : "") + difference.formatted(.percent.precision(.fractionLength(1)))
@@ -69,7 +161,7 @@ struct HistoryView:View {
     var selected:[Usage] {
         let cal=Calendar.current
         let start=cal.date(byAdding:.day,value:1-days,to:cal.startOfDay(for:Date()))!
-        return matching.filter { days==0 || $0.date>=start }.sorted{$0.total>$1.total}
+        return matching.filter { days==0 || $0.date>=start }.sorted{amount($0)>amount($1)}
     }
     func refresh(clear:Bool=false) {
         guard !busy,done else { return }
@@ -79,7 +171,9 @@ struct HistoryView:View {
             do {
                 let (data,errors)=try HistoryStore().load(flags,clear:clear)
                 DispatchQueue.main.async {
-                    rows=data; busy=false
+                    busy=false
+                    if flags != prefs.options.enabled && !clear { refresh(); return }
+                    rows=data
                     message=clear ? "삭제했습니다. 새로고침하면 원본 로그를 다시 읽습니다." : errors>0 ? "\(errors)개 파일 읽기 실패" : ""
                 }
             } catch { DispatchQueue.main.async { busy=false; message="이력 데이터베이스를 읽을 수 없습니다." } }
@@ -90,13 +184,27 @@ struct HistoryView:View {
             if setup || !done { connection }
             else if analysis { review }
             else { dashboard(selected) }
+            if !run.notice.isEmpty { Text(run.notice).foregroundStyle(.secondary) }
             if !message.isEmpty { Text(message).foregroundStyle(.secondary).textSelection(.enabled) }
         }.padding(22).frame(minWidth:780,minHeight:600)
+        .sheet(isPresented:Binding(get:{inspected != nil},set:{if !$0 { inspected=nil }})) {
+            if let u=inspected {
+                VStack(alignment:.leading,spacing:14) {
+                    HStack { Text("작업 상세").bold(); Spacer(); Button("닫기") { inspected=nil }.keyboardShortcut(.cancelAction) }
+                    Text(u.title).font(.title3.bold())
+                    Text("\(u.date.formatted()) · \(u.project) · \(u.session)").foregroundStyle(.secondary)
+                    Text("새 입력 \(u.uncached.formatted())   캐시 \(u.cached.formatted())   출력 \(u.output.formatted())")
+                    if !u.signal.isEmpty { Text(u.signal).foregroundStyle(.orange) }
+                    if !u.calls.isEmpty { Text(u.calls).font(.callout) }
+                    Text("호출 횟수만으로 중복 여부를 판단할 수 없습니다.").font(.caption).foregroundStyle(.secondary)
+                }.padding(24).frame(width:530).textSelection(.enabled)
+            }
+        }
         .onAppear { refresh() }
         .onReceive(NotificationCenter.default.publisher(for:.refreshHistory)) { _ in refresh() }
-        .onChange(of:prefs.options.enabled) { _ in draft=""; report=""; refresh() }
+        .onChange(of:prefs.options.enabled) { _ in draft=""; inspected=nil; analysis=false; refresh() }
         .alert("저장한 이력을 삭제할까요?",isPresented:$confirm) {
-            Button("삭제",role:.destructive) { rows=[]; draft=""; report=""; refresh(clear:true) }
+            Button("삭제",role:.destructive) { rows=[]; draft=""; run.discard(); refresh(clear:true) }
             Button("취소",role:.cancel) {}
         } message: { Text("원본 로그는 유지됩니다. 이력 창을 다시 열면 다시 집계합니다.") }
     }
@@ -135,95 +243,143 @@ struct HistoryView:View {
     func finish() {
         UserDefaults.standard.set(provider,forKey:"advisor")
         UserDefaults.standard.set(model,forKey:"advisorModel")
-        done=true; setup=false; message=""; secret=""; report=""; draft=""
+        done=true; setup=false; message=""; secret=""; run.result=nil; draft=""
         DispatchQueue.main.async { refresh() }
+    }
+    var measure:String { ["새 입력","전체","출력"][metric] }
+    func amount(_ u:Usage)->Int { [u.uncached,u.total,u.output][metric] }
+    func compact(_ n:Int)->String {
+        if n>=10000 { return (Double(n)/10000).formatted(.number.precision(.fractionLength(0...1)))+"만" }
+        return n.formatted()
     }
     func prepare(_ data:[Usage]) {
         if provider==0 { setup=true; return }
-        let candidates=data.filter{ !$0.request.hasPrefix("TokenTrot 분석.") }
+        let candidates=data.filter{ !$0.request.hasPrefix("TokenTrot 분석.") }.prefix(10)
         guard !candidates.isEmpty else { message="이전 분석 요청은 재분석에서 제외합니다."; return }
-        draft=candidates.prefix(10).enumerated().map { n,u in
-            "\(n+1). \(sources[u.source]) · \(u.model) · \(u.title)\n입력 \(u.input) (캐시 \(u.cached)) · 출력 \(u.output) · \(u.calls)"
+        draft=candidates.enumerated().map { n,u in
+            "\(n+1). \(sources[u.source]) · \(u.model) · \(u.title)\n입력 \(u.input) (캐시 \(u.cached), 새 입력 \(u.uncached)) · 출력 \(u.output) · \(u.calls)"
         }.joined(separator:"\n\n")
-        report=""; message=""; analysis=true
+        scope=(data.count==1 ? "선택한 작업 · "+data[0].date.formatted(date:.abbreviated,time:.shortened) : "\(days==0 ? "전체 기간" : "최근 \(days)일") · \(measure) 상위 \(candidates.count)건")
+        message=""; analysis=true
     }
     var review:some View {
-        VStack(alignment:.leading,spacing:12) {
+        VStack(alignment:.leading,spacing:14) {
             HStack {
-                Button("‹ 이력") { analysis=false }.disabled(analyzing)
-                Text("\(Advisor.providers[provider]) · \(model.isEmpty ? "기본 모델" : model)").bold()
+                Button("‹ 이력") { analysis=false }
+                Text(scope).font(.headline)
+                Spacer()
+                Text("\(Advisor.providers[provider]) · \(model.isEmpty ? "기본 모델" : model)").foregroundStyle(.secondary)
+            }
+            Text("보낼 내용을 확인하세요").font(.title2.bold())
+            Text("민감한 내용은 지울 수 있습니다. CLI가 자체 지침을 추가하거나 대화를 저장할 수 있습니다.").foregroundStyle(.secondary)
+            if provider==3 { Text("Antigravity 계획 모드에서는 도구로 추가 파일을 읽을 수 있습니다.").foregroundStyle(.orange) }
+            TextEditor(text:$draft).font(.body).padding(8).background(.background,in:RoundedRectangle(cornerRadius:10))
+            HStack {
+                Toggle("완료 알림에 권장 행동 한 줄 표시",isOn:Binding(get:{run.notify},set:run.setNotifications))
                 Spacer()
                 Button("분석 요청 보내기") {
-                    let text=draft, p=provider, m=model.trimmingCharacters(in:.whitespacesAndNewlines)
-                    analyzing=true; report=""
-                    DispatchQueue.global().async {
-                        let result:String
-                        do { result=try Advisor.analyze(text,provider:p,model:m) } catch { result=error.localizedDescription }
-                        DispatchQueue.main.async { report=result; analyzing=false }
-                    }
-                }.buttonStyle(.borderedProminent).disabled(analyzing || draft.isEmpty || provider==0)
+                    run.send(draft,provider:provider,model:model.trimmingCharacters(in:.whitespacesAndNewlines),label:scope)
+                    analysis=false
+                }.buttonStyle(.borderedProminent).disabled(run.running || draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || provider==0)
             }
-            Text("아래 내용을 검토하고 민감한 부분을 지우세요. CLI가 자체 지침을 추가하거나 대화를 저장할 수 있습니다.").foregroundStyle(.secondary)
-            if provider==3 { Text("Antigravity 계획 모드에서는 도구로 추가 파일을 읽을 수 있습니다.").foregroundStyle(.orange) }
-            TextEditor(text:$draft).font(.body.monospaced()).frame(maxHeight:report.isEmpty ? .infinity : 150).disabled(analyzing)
-            if analyzing { ProgressView("분석 중…") }
-            if !report.isEmpty { ScrollView { Text(report).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) } }
+            Text("알림에 작업 내용이 보일 수 있습니다. 이 설정은 앱을 종료하면 꺼집니다.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+    @ViewBuilder var summary:some View {
+        if run.running {
+            HStack { ProgressView().controlSize(.small); Text("\(run.scope) 분석 중 · 창을 닫아도 계속됩니다.") }
+        } else if !run.error.isEmpty {
+            HStack { Text(run.error).foregroundStyle(.orange); Spacer(); Button("다시 검토") { analysis=true }.disabled(draft.isEmpty) }
+        } else if let brief=run.result {
+            VStack(alignment:.leading,spacing:7) {
+                HStack {
+                    Label(run.scope,systemImage:"sparkles").font(.caption.bold()).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("상세 보기") { detail=true }.buttonStyle(.link)
+                    Button { run.discard() } label:{ Image(systemName:"xmark") }.buttonStyle(.plain).help("결과 닫기")
+                }
+                Text(brief.headline).font(.headline).lineLimit(2)
+                if !brief.action.isEmpty { Label(brief.action,systemImage:"arrow.right.circle.fill").foregroundStyle(Color.accentColor).lineLimit(2) }
+            }.padding(14).background(Color.accentColor.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+            .sheet(isPresented:$detail) {
+                VStack(alignment:.leading,spacing:15) {
+                    HStack { Text(run.scope).font(.headline); Spacer(); Button("닫기") { detail=false }.keyboardShortcut(.cancelAction) }
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:14) {
+                            Text(brief.headline).font(.title2.bold())
+                            Text(brief.action).font(.headline).foregroundStyle(Color.accentColor)
+                            Text(brief.detail)
+                            Text(brief.usage).font(.caption).foregroundStyle(.secondary)
+                        }.frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
+                    }
+                }.padding(24).frame(width:540,height:330)
+            }
         }
     }
     func dashboard(_ data:[Usage]) -> some View {
-        let sum=data.reduce(0){$0+$1.total}
-        let daily=Dictionary(grouping:data){Calendar.current.startOfDay(for:$0.date)}.mapValues{$0.reduce(0){$0+$1.total}}
-        let grouped=Dictionary(grouping:data){u in [u.title,u.project,u.model,u.category,u.session,sources[u.source]][group]}
-        let ranking=grouped.mapValues{$0.reduce(0){$0+$1.total}}.sorted{$0.value>$1.value}
+        let candidateCount=min(10,data.lazy.filter{!$0.request.hasPrefix("TokenTrot 분석.")}.count)
+        let sum=data.reduce(0){$0+amount($1)}
+        let input=data.reduce(0){$0+$1.input}
+        let cached=data.reduce(0){$0+$1.cached}
+        let daily=Dictionary(grouping:data){Calendar.current.startOfDay(for:$0.date)}.mapValues{$0.reduce(0){$0+amount($1)}}
+        let grouped=group==0 ? [:] : Dictionary(grouping:data){u in [u.title,u.project,u.model,u.category,u.session,sources[u.source]][group]}
+        let ranking=grouped.mapValues{$0.reduce(0){$0+amount($1)}}.sorted{$0.value>$1.value}
         return VStack(alignment:.leading,spacing:12) {
             HStack {
                 Picker("",selection:$days) {
                     Text("오늘").tag(1); Text("7일").tag(7); Text("30일").tag(30); Text("전체").tag(0)
-                }.labelsHidden().pickerStyle(.segmented).frame(width:230)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:210)
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
-                Button("새로고침") { refresh() }.disabled(busy)
-                Button("AI 연결") { setup=true; message="" }
-                Button("이력 삭제") { confirm=true }.disabled(busy)
+                Button { refresh() } label:{Image(systemName:"arrow.clockwise")}.help("새로고침").disabled(busy)
+                Button("AI 연결") { setup=true; message="" }.disabled(run.running)
+                Menu {
+                    Button("이력 삭제",role:.destructive) { confirm=true }.disabled(busy || run.running)
+                } label:{ Image(systemName:"ellipsis.circle") }.frame(width:44)
             }
-            HStack(alignment:.firstTextBaseline) {
-                Text("\(sum.formatted()) 토큰").font(.largeTitle.bold()).monospacedDigit()
-                Text(comparison(sum)).foregroundStyle(.secondary)
+            summary
+            HStack(spacing:24) {
+                VStack(alignment:.leading,spacing:6) {
+                    Picker("",selection:$metric) {
+                        Text("새 입력").tag(0); Text("전체").tag(1); Text("출력").tag(2)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:205)
+                    Text("\(compact(sum)) 토큰").font(.title.bold()).monospacedDigit().help(sum.formatted())
+                    Text(comparison(sum)).font(.caption).foregroundStyle(.secondary)
+                }
+                Chart(daily.keys.sorted(),id:\.self) { date in
+                    BarMark(x:.value("날짜",date,unit:.day),y:.value("토큰",daily[date] ?? 0)).cornerRadius(3)
+                }.frame(height:90)
             }
-            Text("입력 \(data.reduce(0){$0+$1.input}.formatted())  ·  캐시 포함 \(data.reduce(0){$0+$1.cached}.formatted())  ·  출력 \(data.reduce(0){$0+$1.output}.formatted())  ·  \(Set(data.map(\.session)).count)개 세션").foregroundStyle(.secondary)
-            Chart(daily.keys.sorted(),id:\.self) { date in
-                BarMark(x:.value("날짜",date,unit:.day),y:.value("토큰",daily[date] ?? 0)).cornerRadius(3)
-            }.frame(height:115)
+            Text("입력 중 캐시 \(Double(cached)/Double(max(1,input)),format:.percent.precision(.fractionLength(1)))  ·  새 입력은 캐시를 제외한 입력입니다. 전체는 캐시와 출력을 포함합니다.").font(.caption).foregroundStyle(.secondary)
+            Divider()
             HStack {
-                Picker("",selection:$group) { ForEach(groups.indices,id:\.self) { i in Text(groups[i]).tag(i) } }.labelsHidden().frame(width:120)
-                TextField("요청, 프로젝트, 모델, 세션 검색",text:$search)
-                Button("상위 작업 10건 분석") { prepare(data) }.disabled(data.isEmpty).buttonStyle(.borderedProminent)
-                if !report.isEmpty { Button("결과 보기") { analysis=true } }
+                Picker("",selection:$group) { ForEach(groups.indices,id:\.self) { i in Text(groups[i]).tag(i) } }.labelsHidden().frame(width:105)
+                TextField("작업, 프로젝트, 모델 검색",text:$search).textFieldStyle(.roundedBorder)
+                Button("상위 작업 \(candidateCount)건 분석") { prepare(data) }.disabled(candidateCount==0 || run.running || busy).buttonStyle(.borderedProminent)
             }
-            Text("요청별 추정치 · 반복 호출은 검토 후보입니다. 캐시와 추론은 각각 입력과 출력에 포함됩니다.").font(.caption).foregroundStyle(.secondary)
             List {
-                if data.isEmpty { Text(busy ? "기존 로그를 읽고 있습니다…" : "표시할 기록이 없습니다.") }
+                if data.isEmpty { Text(busy ? "로그를 읽고 있습니다…" : "표시할 기록이 없습니다.") }
                 if group==0 {
                     ForEach(0..<min(data.count,limit),id:\.self) { i in
                         let u=data[i]
-                        HStack {
+                        HStack(spacing:12) {
+                            Text("\(i+1)").monospacedDigit().foregroundStyle(.secondary).frame(width:25)
                             VStack(alignment:.leading,spacing:4) {
                                 Text(u.title).lineLimit(1).help(u.title)
-                                Text("\(u.date.formatted()) · \(sources[u.source]) · \(u.project) · \(u.model) · \(u.session)").font(.caption).foregroundStyle(.secondary)
-                                if !u.signal.isEmpty { Text(u.signal).font(.caption).foregroundStyle(.orange) }
+                                Text("\(u.date.formatted(date:.abbreviated,time:.shortened)) · \(sources[u.source]) · \(u.model)").lineLimit(1).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            VStack(alignment:.trailing) {
-                                Text(u.total.formatted()).bold()
-                                Text("입력 \(u.input.formatted()) · 출력 \(u.output.formatted())").font(.caption)
-                            }.monospacedDigit()
-                            Button("분석") { prepare([u]) }.buttonStyle(.bordered)
-                        }.padding(.vertical,4).help(u.calls)
+                            Text(compact(amount(u))).font(.headline).monospacedDigit().help("\(measure) \(amount(u).formatted()) 토큰")
+                            Button("상세") { inspected=u }.buttonStyle(.bordered)
+                            Button("분석") { prepare([u]) }.buttonStyle(.bordered).disabled(run.running || u.request.hasPrefix("TokenTrot 분석."))
+                        }.padding(.vertical,5)
                     }
                 } else {
                     ForEach(ranking.prefix(limit),id:\.key) { entry in
-                        HStack { Text(entry.key); Spacer(); Text(entry.value.formatted()).monospacedDigit() }
-                        ProgressView(value:Double(entry.value),total:Double(max(1,sum)))
+                        VStack {
+                            HStack { Text(entry.key); Spacer(); Text(entry.value.formatted()).monospacedDigit() }
+                            ProgressView(value:Double(entry.value),total:Double(max(1,sum)))
+                        }
                     }
                 }
                 if (group==0 ? data.count : ranking.count)>limit { Button("더 보기") { limit+=40 } }

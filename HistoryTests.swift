@@ -41,6 +41,12 @@ import Foundation
         _=try store.load(on,clear:true)
         let cleared=try store.load(on)
         precondition(cleared.0.isEmpty)
+        let brief=Brief("입력이 큽니다.\n범위를 좁히세요.\n\n자료는 일부입니다.\n\n분석 사용량 · 150 토큰")
+        precondition(brief.action=="범위를 좁히세요." && brief.detail=="자료는 일부입니다." && brief.usage.hasSuffix("150 토큰"))
+        precondition(Brief("한 줄만 반환").action.isEmpty)
+        var sample=first[0]
+        sample.tools=["5000":5,"false":7,"read_file":2]
+        precondition(sample.calls=="read_file ×2" && sample.uncached==40)
         print("History checks passed")
     }
 }

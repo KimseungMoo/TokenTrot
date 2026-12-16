@@ -12,6 +12,13 @@ struct Usage: Codable {
     var input = 0, output = 0, cached = 0
     var tools = [String:Int]()
     var total: Int { input + output }
+    var uncached: Int { max(0,input-cached) }
+    var validTools:[String:Int] {
+        tools.filter { name,_ in
+            !["true","false","null"].contains(name.lowercased()) &&
+            name.range(of:#"^[A-Za-z_][A-Za-z0-9_.-]{0,59}$"#,options:.regularExpression) != nil
+        }
+    }
     var title: String { request.isEmpty ? "세션 \(session)" : request }
     var category: String {
         if request.hasPrefix("TokenTrot 분석.") { return "AI 분석" }
@@ -21,9 +28,9 @@ struct Usage: Codable {
         }
         return "기타"
     }
-    var calls: String { tools.keys.sorted().map { "\($0) ×\(tools[$0]!)" }.joined(separator:", ") }
+    var calls: String { validTools.keys.sorted().map { "\($0) ×\(tools[$0]!)" }.joined(separator:", ") }
     var signal: String {
-        if let top=tools.max(by:{$0.value<$1.value}), top.value>=5 { return "\(top.key) \(top.value)회 · 중복 작업 확인" }
+        if let top=validTools.max(by:{$0.value<$1.value}), top.value>=5 { return "\(top.key) \(top.value)회 · 반복 여부 확인" }
         if input-cached > max(10000,output*10) { return "비캐시 입력 비중 높음 · 문맥 범위 확인" }
         return ""
     }
@@ -101,7 +108,7 @@ func agyHistory(_ path:String, _ id:String, _ source:Int) throws -> [Usage] {
         if sqlite3_column_int(step,1)==14 {
             let text=w.bytes[19].flatMap{ Wire($0).bytes[2] }.flatMap{String(data:$0,encoding:.utf8)} ?? ""
             markers.append((idx,excerpt(text),nil))
-        } else if let call=w.bytes[140].flatMap({Wire($0).bytes[1]}),let name=Wire(call).bytes[2].flatMap({String(data:$0,encoding:.utf8)}),name.range(of:#"^[\w.-]{1,60}$"#,options:.regularExpression) != nil {
+        } else if let call=w.bytes[140].flatMap({Wire($0).bytes[1]}),let name=Wire(call).bytes[2].flatMap({String(data:$0,encoding:.utf8)}),name.range(of:#"^[A-Za-z_][A-Za-z0-9_.-]{0,59}$"#,options:.regularExpression) != nil, !["true","false","null"].contains(name.lowercased()) {
             markers.append((idx,nil,name))
         }
     }
