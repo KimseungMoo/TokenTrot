@@ -1,6 +1,18 @@
 import SwiftUI
 import UserNotifications
 
+// Notification Center can cache a generic app icon. A thumbnail also identifies the sender.
+func tokenTrotNotification() -> UNMutableNotificationContent {
+    let content=UNMutableNotificationContent()
+    guard let source=Bundle.main.url(forResource:"AppIcon",withExtension:"png") else { return content }
+    let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".png")
+    do {
+        try FileManager.default.copyItem(at:source,to:temp)
+        content.attachments=[try UNNotificationAttachment(identifier:"horse",url:temp)]
+    } catch { try? FileManager.default.removeItem(at:temp) }
+    return content
+}
+
 struct UsagePulse {
     var input=0, output=0
     var spike:String?
@@ -96,6 +108,16 @@ final class UsageAlerts:ObservableObject {
         timer=Timer.scheduledTimer(withTimeInterval:900,repeats:true) { [weak self] _ in self?.check() }
         timer?.tolerance=30
     }
+    func testNotification() {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers:["icon-test"])
+        let content=tokenTrotNotification()
+        content.title="TokenTrot"
+        content.body="알림 아이콘 표시 테스트입니다."
+        let request=UNNotificationRequest(identifier:"icon-test",content:content,trigger:UNTimeIntervalNotificationTrigger(timeInterval:1,repeats:false))
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error { DispatchQueue.main.async { self.permission=error.localizedDescription } }
+        }
+    }
     func authorize() {
         let center=UNUserNotificationCenter.current()
         center.requestAuthorization(options:[.alert]) { allowed,_ in
@@ -142,7 +164,7 @@ final class UsageAlerts:ObservableObject {
                 guard let (title,body)=next.next(pulse,now:now,hours:self.hours,spikes:self.spikes && failures==0) else {
                     self.checking=false; return
                 }
-                let content=UNMutableNotificationContent()
+                let content=tokenTrotNotification()
                 content.title="TokenTrot · "+title
                 content.body=(failures>0 ? "일부 기록 기준 · " : "")+body
                 let updated=next

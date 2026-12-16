@@ -72,7 +72,7 @@ final class AnalysisRun:NSObject,ObservableObject,UNUserNotificationCenterDelega
                     let brief=Brief(text)
                     self.result=brief
                     guard self.notify else { return }
-                    let content=UNMutableNotificationContent()
+                    let content=tokenTrotNotification()
                     content.title="TokenTrot · 분석 완료"
                     content.body=String((brief.action.isEmpty ? brief.headline : brief.action).prefix(64))
                     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:"latest-analysis",content:content,trigger:nil)) { error in

@@ -317,6 +317,9 @@ struct TokenTrot {
         let meter=Meter()
         meter.start()
         meter.insights.alerts.restart()
+        if CommandLine.arguments.contains("--test-notification") {
+            meter.insights.alerts.testNotification()
+        }
         if CommandLine.arguments.contains("--history") || (!UserDefaults.standard.bool(forKey:"setupDone") && !CommandLine.arguments.contains("--settings")) {
             DispatchQueue.main.async { meter.showHistory() }
         } else if CommandLine.arguments.contains("--settings") {
