@@ -88,15 +88,20 @@ final class Insights {
     let run=AnalysisRun()
     let prefs:Preferences
     private var flags:[Bool]
-    init(prefs:Preferences) { self.prefs=prefs; flags=prefs.options.enabled }
+    let alerts:UsageAlerts
+    init(prefs:Preferences) {
+        self.prefs=prefs; flags=prefs.options.enabled
+        alerts=UsageAlerts(prefs)
+        run.open={ [weak self] in self?.open() }
+        UNUserNotificationCenter.current().delegate=run
+    }
     func checkSources() {
-        if flags != prefs.options.enabled { flags=prefs.options.enabled; run.discard() }
+        if flags != prefs.options.enabled { flags=prefs.options.enabled; run.discard(); alerts.reset(); alerts.restart() }
     }
     var window:NSWindow?
     func open() {
-        run.open={ [weak self] in self?.open() }
         if window == nil {
-            let w=NSWindow(contentViewController:NSHostingController(rootView:HistoryView(prefs:prefs,run:run)))
+            let w=NSWindow(contentViewController:NSHostingController(rootView:HistoryView(prefs:prefs,run:run,alerts:alerts)))
             w.title="TokenTrot · 사용 이력 및 AI 분석"
             w.styleMask=[.titled,.closable,.resizable,.miniaturizable]
             w.setContentSize(NSSize(width:850,height:660)); w.center()
@@ -117,7 +122,7 @@ final class Insights {
 }
 extension Notification.Name { static let refreshHistory=Notification.Name("refreshHistory") }
 
-private let historyQueue=DispatchQueue(label:"local.sunmoo.TokenTrot.history",qos:.utility)
+let historyQueue=DispatchQueue(label:"local.sunmoo.TokenTrot.history",qos:.utility)
 
 struct HistoryView:View {
     @ObservedObject var prefs:Preferences
@@ -131,6 +136,8 @@ struct HistoryView:View {
     @State var setup=false
     @State var busy=false
     @ObservedObject var run:AnalysisRun
+    let alerts:UsageAlerts
+    @State var alertOptions=false
     @State var metric=0
     @State var scope=""
     @State var detail=false
@@ -174,7 +181,7 @@ struct HistoryView:View {
                     busy=false
                     if flags != prefs.options.enabled && !clear { refresh(); return }
                     rows=data
-                    message=clear ? "삭제했습니다. 새로고침하면 원본 로그를 다시 읽습니다." : errors>0 ? "\(errors)개 파일 읽기 실패" : ""
+                    message=clear ? "삭제했습니다. 새로고침하면 이력을 다시 불러옵니다." : errors>0 ? "\(errors)개 파일 읽기 실패" : ""
                 }
             } catch { DispatchQueue.main.async { busy=false; message="이력 데이터베이스를 읽을 수 없습니다." } }
         }
@@ -204,9 +211,9 @@ struct HistoryView:View {
         .onReceive(NotificationCenter.default.publisher(for:.refreshHistory)) { _ in refresh() }
         .onChange(of:prefs.options.enabled) { _ in draft=""; inspected=nil; analysis=false; refresh() }
         .alert("저장한 이력을 삭제할까요?",isPresented:$confirm) {
-            Button("삭제",role:.destructive) { rows=[]; draft=""; run.discard(); refresh(clear:true) }
+            Button("삭제",role:.destructive) { rows=[]; draft=""; run.discard(); alerts.reset(); refresh(clear:true) }
             Button("취소",role:.cancel) {}
-        } message: { Text("원본 로그는 유지됩니다. 이력 창을 다시 열면 다시 집계합니다.") }
+        } message: { Text("원본 로그는 유지됩니다. 다음 자동 점검이나 이력 창을 열 때 다시 집계합니다.") }
     }
     var connection:some View {
         VStack(alignment:.leading,spacing:18) {
@@ -221,7 +228,7 @@ struct HistoryView:View {
                 TextField("모델 이름 (비우면 CLI 기본값)",text:$model)
                 if provider==4 { SecureField("OpenAI API 키 (저장한 키 사용 시 비워 두세요)",text:$secret) }
             }
-            Text("분석은 전송 버튼을 누를 때만 실행합니다. 연결하지 않아도 이력을 확인할 수 있습니다.").foregroundStyle(.secondary)
+            Text("알림을 허용하면 앱 실행 중 15분마다 수치를 집계합니다. 자동 알림에서 주기를 설정할 수 있습니다. AI 분석은 전송 버튼을 누를 때만 실행합니다. 연결하지 않아도 이력을 확인할 수 있습니다.").foregroundStyle(.secondary)
             HStack {
                 Button("저장한 키 삭제") { do { try Advisor.save(""); secret=""; message="저장한 키를 삭제했습니다." } catch { message=error.localizedDescription } }
                 Spacer()
@@ -244,7 +251,7 @@ struct HistoryView:View {
         UserDefaults.standard.set(provider,forKey:"advisor")
         UserDefaults.standard.set(model,forKey:"advisorModel")
         done=true; setup=false; message=""; secret=""; run.result=nil; draft=""
-        DispatchQueue.main.async { refresh() }
+        DispatchQueue.main.async { alerts.restart(); refresh() }
     }
     var measure:String { ["새 입력","전체","출력"][metric] }
     func amount(_ u:Usage)->Int { [u.uncached,u.total,u.output][metric] }
@@ -332,6 +339,8 @@ struct HistoryView:View {
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
                 Button { refresh() } label:{Image(systemName:"arrow.clockwise")}.help("새로고침").disabled(busy)
+                Button { alertOptions=true } label:{ Label("자동 알림",systemImage:"bell") }
+                    .popover(isPresented:$alertOptions) { AlertOptions(alerts:alerts) }
                 Button("AI 연결") { setup=true; message="" }.disabled(run.running)
                 Menu {
                     Button("이력 삭제",role:.destructive) { confirm=true }.disabled(busy || run.running)

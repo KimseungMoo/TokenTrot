@@ -2,7 +2,7 @@
 
 [English](#tokentrot) | [한국어 가이드](#한국어-가이드)
 
-A lightweight macOS menu bar app that displays today's AI token usage and recent tokens-per-second rate alongside an animated running horse icon, with local usage history and optional AI-assisted analysis in source builds. Built natively with Swift, SwiftUI, Charts, Cocoa, SQLite3, CryptoKit, Security, ServiceManagement, and UserNotifications with no external packages.
+A lightweight macOS menu bar app that displays today's AI token usage and recent tokens-per-second rate alongside an animated running horse icon, with local usage history, automatic local usage alerts, and optional AI-assisted analysis in source builds. Built natively with Swift, SwiftUI, Charts, Cocoa, SQLite3, CryptoKit, Security, ServiceManagement, and UserNotifications with no external packages.
 
 > Note: The in-app menu and settings labels are currently in Korean.
 
@@ -14,9 +14,9 @@ A lightweight macOS menu bar app that displays today's AI token usage and recent
 
 ## Install and Run
 
-> Note: **Usage History and AI Analysis are currently available in source builds only.** The existing Homebrew cask (`v0.1.0`) includes only the menu bar meter and settings.
+> Note: **Usage History, Automatic Usage Alerts, and AI Analysis are currently available in source builds only** (no public release yet). The existing Homebrew cask (`v0.1.0`) includes only the menu bar meter and settings.
 
-### Build from Source (Required for Usage History & AI Analysis)
+### Build from Source (Required for Usage History, Alerts & AI Analysis)
 
 Requires Xcode Command Line Tools (`xcode-select --install`).
 
@@ -39,8 +39,8 @@ open TokenTrot.app
 ```
 
 What `build.sh` does:
-- Generates `TokenTrot.app/Contents/Info.plist` (`CFBundleIdentifier`: `local.sunmoo.TokenTrot`, `LSUIElement`: `true` so it runs without a Dock icon)
-- Compiles `Meter.swift`, `Settings.swift`, `History.swift`, `Insights.swift`, and `Advisor.swift` with `swiftc -O`
+- Copies `AppIcon.icns` into `TokenTrot.app/Contents/Resources/` and generates `TokenTrot.app/Contents/Info.plist` (`CFBundleIdentifier`: `local.sunmoo.TokenTrot`, `CFBundleIconFile`: `AppIcon.icns`, `LSUIElement`: `true` so it runs without a Dock icon)
+- Compiles `Meter.swift`, `Settings.swift`, `History.swift`, `Insights.swift`, `Advisor.swift`, and `Alerts.swift` with `swiftc -O`
 - Ad-hoc signs `TokenTrot.app` with `codesign --force -s -`
 - Runs `TokenTrot.app/Contents/MacOS/TokenTrot --check` to print today's token counts in order: `[agy CLI, Antigravity, Codex, Orca agy]`
 
@@ -53,7 +53,7 @@ Optional CLI flags:
 
 ### Homebrew (`v0.1.0`, Menu Bar Meter & Settings Only)
 
-Installs the prebuilt universal `v0.1.0` app without needing a source build (does not include Usage History or AI Analysis). Running `brew trust KimseungMoo/tap` is a one-time setup for this tap:
+Installs the prebuilt universal `v0.1.0` app without needing a source build (does not include Usage History, Automatic Alerts, or AI Analysis). Running `brew trust KimseungMoo/tap` is a one-time setup for this tap:
 
 ```bash
 brew tap KimseungMoo/tap
@@ -94,9 +94,14 @@ Settings are saved locally in `UserDefaults` under `local.sunmoo.TokenTrot`.
 
 Open via `사용 이력 및 AI 분석…` (`⌘H`) or `--history` to inspect past usage by period (`오늘`, `7일`, `30일`, `전체`), metric sorting (`새 입력` uncached input by default, `전체`, `출력`), daily bar chart, grouping (`작업`, `프로젝트`, `모델`, `유형 추정`, `세션`, `서비스`), and search. In `작업` view, click `상세` on any row to open `작업 상세` with timestamp, project, hashed session ID, uncached/cached/output counts, and tool calls.
 
-- **Local storage**: Opening the history window incrementally caches parsed records in `~/Library/Application Support/TokenTrot/history.sqlite` (directory permissions `0700`). Each record stores timestamp, source, hashed 8-character session ID, project name, model, input/output/cached tokens, tool names/counts, and a first-line request excerpt (up to 120 characters with best-effort regex redaction to `[비공개]`; sensitive text may still remain).
+- **Local storage and background refresh**: After initial setup, while TokenTrot is running with automatic alerts enabled, it incrementally refreshes `~/Library/Application Support/TokenTrot/history.sqlite` (directory permissions `0700`) in the background every 15 minutes, as well as when you open the history window or click `새로고침`. Background checks require notification permission and cache only numeric usage, timestamps, source indices and hashed file identifiers. Opening or refreshing the history window stores timestamp, source, hashed 8-character session ID, project name, model, input/output/cached tokens, tool names/counts, and a first-line request excerpt (up to 120 characters with best-effort regex redaction to `[비공개]`; sensitive text may still remain).
 - **Incomplete log coverage**: Only existing local logs for enabled sources are indexed. Deleted, rotated, or unreadable upstream files are not recovered (skipped files are reported as an error count). Project names come from Codex `cwd` (`agy`/Antigravity/Orca entries default to `미분류`), and task categories or repeat/cache signals are heuristic review candidates rather than exact measurements.
-- **Deletion and reimport**: Clicking `이력 삭제` wipes `history.sqlite` (`PRAGMA secure_delete=ON; DELETE FROM history; VACUUM`) without touching original source logs. Clicking `새로고침` or reopening the history window reimports any local logs still present on disk.
+- **Deletion and reimport**: Clicking `이력 삭제` wipes `history.sqlite` (`PRAGMA secure_delete=ON; DELETE FROM history; DROP TABLE IF EXISTS pulse; VACUUM`), clears in-memory AI analysis results, and resets the automatic alert schedule and delivered notifications without touching original source logs. Remaining local logs on disk are reimported on the next automatic check (if enabled), when clicking `새로고침`, or when reopening the history window.
+- **Automatic local usage alerts (`자동 알림`)**:
+  - Open the `자동 알림` popover in the history window to configure background alerts (active after initial setup while TokenTrot is running).
+  - **Defaults and toggles**: `사용량 요약` (digest) defaults to every `3시간마다` (`끔`, `1`/`3`/`6`/`12`/`24` hours; notifies only when today's `새 입력 + 출력` increased since the previous alert) and `사용량 급증 시 알림` (spike alert) defaults to **on**. Setting `사용량 요약` to `끔` and turning off `사용량 급증 시 알림` stops both automatic alerts and 15-minute background history checks.
+  - **Spike threshold and attribution**: Compares today's cumulative `새 입력` (uncached input) and `출력` (output) up to the current time of day against prior days in the last 7 days (requires at least 3 days with recorded usage up to that time). Sends at most one spike alert per day when usage is at least **2x** the median and exceeds it by at least **50,000** uncached input tokens or **5,000** output tokens. Because history records are grouped by each task's timestamp, time-of-day totals and comparisons are estimated by task time.
+  - **Permissions and privacy**: Requests macOS notification permission when enabled (`알림 설정 열기` opens System Settings > Notifications if denied). Automatic alerts run locally with **no AI calls** and show **numeric counts/ratios only** (no task text, prompts, or project names). Clicking a notification opens the history window. You can also run an immediate check with `지금 점검`. If a background check encounters unreadable log files, it marks the summary as partial and skips spike detection for that check.
 - **Optional AI connection**: Connecting an AI provider is optional (`연결 안 함` / `연결 건너뛰기` works for local history). Supported options:
   - Existing local CLI login: `Codex CLI` (`codex`), `Claude Code` (`claude`), or `Antigravity CLI` (`agy`).
   - API key via macOS Keychain: `OpenAI API 키 · Codex CLI` requires local `codex`, stores the key in macOS Keychain (`local.sunmoo.TokenTrot` / `openai`), incurs API charges, and can be cleared via `저장한 키 삭제`.
@@ -105,7 +110,7 @@ Open via `사용 이력 및 AI 분석…` (`⌘H`) or `--history` to inspect pas
   - AI analysis never runs automatically. Clicking `상위 작업 N건 분석` (up to 10 items, excluding prior `TokenTrot 분석.` requests) or a row's `분석` button opens an editable preview (`TextEditor`) so you can review and remove sensitive details before clicking `분석 요청 보내기`.
   - Sending a request transmits the edited text to the selected external service via its local CLI, consuming quota or API billing.
   - Completed results appear as a short summary card (headline and one recommended action) with `상세 보기` for full evidence, limits, and CLI-reported usage. In-flight runs continue if you close the history window, and the latest result stays in memory only until the app exits or you dismiss it (`결과 닫기`).
-  - Before sending, you can optionally toggle `완료 알림에 권장 행동 한 줄 표시` to receive a one-line macOS notification when a manual run finishes. The notification may contain task information and resets to off when the app restarts.
+  - Before sending, you can optionally toggle `완료 알림에 권장 행동 한 줄 표시` to receive a one-line macOS notification when a manual AI run finishes. This is separate from automatic local usage alerts: it applies only to manual AI runs, may contain task information, and resets to off when the app restarts.
   - TokenTrot runs the CLI in an isolated `0700` temp directory with restricted environment variables, read-only/no-tool/ephemeral flags where supported, and a 120-second timeout. Antigravity plan mode can use tools to read additional files. The underlying CLI may append its own instructions or save conversation logs depending on its version and configuration.
 
 ## Launch at Login
@@ -141,8 +146,8 @@ Open via `사용 이력 및 AI 분석…` (`⌘H`) or `--history` to inspect pas
 - **Source logs stay read-only**: TokenTrot never modifies upstream session files. SQLite databases are opened read-only, and Codex `.jsonl` logs are read sequentially from local disk.
 - **Local storage vs. network behavior**:
   - The **menu bar meter** is completely local, makes no network requests, and does not store conversation contents.
-  - **Usage history** (source build) stores a local summary cache in `~/Library/Application Support/TokenTrot/history.sqlite`, including first-line request excerpts (up to 120 characters) and tool names/counts. Best-effort regex redaction does not guarantee all sensitive text is removed.
-  - **AI analysis** (source build) never runs automatically and makes network requests **only** when you configure a provider and manually click `분석 요청 보내기` after reviewing the editable preview. Results stay in memory only until the app exits or are dismissed. The optional one-line completion notification may display task information and resets to off on restart. An optional OpenAI API key is stored in macOS Keychain rather than `UserDefaults` or SQLite.
+  - **Usage history and automatic alerts** (source build) run completely locally with no network requests or AI calls. While the app runs with automatic alerts enabled, background checks refresh `~/Library/Application Support/TokenTrot/history.sqlite` every 15 minutes (numeric usage only, without request excerpts or tool names). Automatic alert banners contain only numeric totals or ratios and never include task text.
+  - **AI analysis** (source build) never runs automatically and makes network requests **only** when you configure a provider and manually click `분석 요청 보내기` after reviewing the editable preview. Results stay in memory only until the app exits or are dismissed. Its optional manual completion notification is separate from automatic usage alerts, may display task information, and resets to off on restart. An optional OpenAI API key is stored in macOS Keychain rather than `UserDefaults` or SQLite.
 - **Local paths read**:
   - `~/.gemini/antigravity-cli/conversations/*.db` (`agy CLI · 직접 실행`)
   - `~/.gemini/antigravity/conversations/*.db` (`Antigravity`)
@@ -157,7 +162,7 @@ Open via `사용 이력 및 AI 분석…` (`⌘H`) or `--history` to inspect pas
 
 ## 한국어 가이드
 
-오늘 AI 토큰 사용량과 최근 초당 토큰 속도를 달리는 말 아이콘과 함께 macOS 메뉴 막대에 표시하는 초경량 네이티브 앱입니다. 소스 빌드에서는 로컬 사용 이력과 선택적 AI 분석 기능도 함께 제공합니다. 외부 패키지 없이 Swift, SwiftUI, Charts, Cocoa, SQLite3, CryptoKit, Security, ServiceManagement, UserNotifications 프레임워크만으로 빌드됩니다.
+오늘 AI 토큰 사용량과 최근 초당 토큰 속도를 달리는 말 아이콘과 함께 macOS 메뉴 막대에 표시하는 초경량 네이티브 앱입니다. 소스 빌드에서는 로컬 사용 이력, 자동 로컬 사용량 알림, 선택적 AI 분석 기능도 함께 제공합니다. 외부 패키지 없이 Swift, SwiftUI, Charts, Cocoa, SQLite3, CryptoKit, Security, ServiceManagement, UserNotifications 프레임워크만으로 빌드됩니다.
 
 ### 요구 사항
 
@@ -167,9 +172,9 @@ Open via `사용 이력 및 AI 분석…` (`⌘H`) or `--history` to inspect pas
 
 ### 설치 및 실행
 
-> 안내: **사용 이력 및 AI 분석 기능은 현재 소스 빌드에서만 사용할 수 있습니다.** 기존 Homebrew cask(`v0.1.0`)에는 메뉴 막대 미터와 설정 기능만 포함되어 있습니다.
+> 안내: **사용 이력, 자동 사용량 알림, AI 분석 기능은 현재 소스 빌드에서만 사용할 수 있습니다**(공개 릴리스 미포함). 기존 Homebrew cask(`v0.1.0`)에는 메뉴 막대 미터와 설정 기능만 포함되어 있습니다.
 
-#### 소스에서 빌드 (사용 이력·AI 분석 포함)
+#### 소스에서 빌드 (사용 이력·자동 알림·AI 분석 포함)
 
 Xcode Command Line Tools(`xcode-select --install`)가 필요합니다.
 
@@ -192,8 +197,8 @@ open TokenTrot.app
 ```
 
 `build.sh` 동작 내용:
-- `TokenTrot.app/Contents/Info.plist` 생성 (`CFBundleIdentifier`: `local.sunmoo.TokenTrot`, `LSUIElement`: `true`로 Dock 아이콘 없이 실행)
-- `Meter.swift`, `Settings.swift`, `History.swift`, `Insights.swift`, `Advisor.swift`를 `swiftc -O`로 컴파일
+- `AppIcon.icns`를 `TokenTrot.app/Contents/Resources/`에 복사하고 `TokenTrot.app/Contents/Info.plist` 생성 (`CFBundleIdentifier`: `local.sunmoo.TokenTrot`, `CFBundleIconFile`: `AppIcon.icns`, `LSUIElement`: `true`로 Dock 아이콘 없이 실행)
+- `Meter.swift`, `Settings.swift`, `History.swift`, `Insights.swift`, `Advisor.swift`, `Alerts.swift`를 `swiftc -O`로 컴파일
 - `codesign --force -s -`로 `TokenTrot.app` 로컬 서명
 - `TokenTrot.app/Contents/MacOS/TokenTrot --check` 실행 후 `[agy CLI 직접 실행, Antigravity, Codex, Orca agy]` 순서로 오늘 집계 배열 출력
 
@@ -206,7 +211,7 @@ open TokenTrot.app
 
 #### Homebrew로 설치 (`v0.1.0`, 메뉴 막대 미터·설정 전용)
 
-소스 빌드 없이 사전 빌드된 유니버설 `v0.1.0` 앱을 설치합니다(사용 이력 및 AI 분석 기능 미포함). `brew trust KimseungMoo/tap`은 이 탭에 대해 처음 한 번만 설정하면 됩니다.
+소스 빌드 없이 사전 빌드된 유니버설 `v0.1.0` 앱을 설치합니다(사용 이력·자동 알림·AI 분석 기능 미포함). `brew trust KimseungMoo/tap`은 이 탭에 대해 처음 한 번만 설정하면 됩니다.
 
 ```bash
 brew tap KimseungMoo/tap
@@ -247,9 +252,14 @@ open -a TokenTrot
 
 메뉴 막대의 `사용 이력 및 AI 분석…` (`⌘H`) 또는 `--history` 옵션으로 창을 열면 기간(`오늘`, `7일`, `30일`, `전체`), 정렬 지표(`새 입력` 기본값, `전체`, `출력`), 일별 막대 차트, 묶음 기준(`작업`, `프로젝트`, `모델`, `유형 추정`, `세션`, `서비스`), 검색으로 과거 사용량을 확인할 수 있습니다. `작업` 보기에서 각 행의 `상세` 버튼을 누르면 시각, 프로젝트, 해시된 세션 ID, 새 입력·캐시·출력 토큰 수, 도구 호출 내역을 보여주는 `작업 상세` 창이 열립니다.
 
-- **로컬 저장**: 이력 창을 열면 활성화된 서비스의 기존 로그를 증분 파싱해 `~/Library/Application Support/TokenTrot/history.sqlite`(`0700` 권한 디렉터리)에 저장합니다. 시각, 서비스, 해시된 8자리 세션 ID, 프로젝트명, 모델, 입력·출력·캐시 토큰 수, 도구 이름·호출 횟수, 요청 첫 줄 발췌(최대 120자, 기본 정규식으로 일부 패턴을 `[비공개]`로 치환하나 민감 정보가 남을 수 있음)가 기록됩니다.
+- **로컬 저장 및 백그라운드 갱신**: 초기 설정을 마친 뒤 자동 알림이 켜져 있으면, 앱이 실행 중인 동안 15분마다 활성화한 서비스의 로그를 백그라운드에서 증분 파싱해 `~/Library/Application Support/TokenTrot/history.sqlite`(`0700` 권한 디렉터리)에 갱신합니다(이력 창을 열거나 `새로고침`을 눌러도 즉시 갱신). 알림 권한을 허용한 경우에만 자동 점검하며, 자동 점검용 캐시에는 수치와 시각, 서비스 번호, 파일 식별 해시만 남깁니다. 이력 창을 열거나 새로고침하면 시각, 서비스, 해시된 8자리 세션 ID, 프로젝트명, 모델, 입력·출력·캐시 토큰 수, 도구 이름·호출 횟수, 요청 첫 줄 발췌(최대 120자, 기본 정규식으로 일부 패턴을 `[비공개]`로 치환하나 민감 정보가 남을 수 있음)가 기록됩니다.
 - **로그 범위 제한 및 추정치**: 현재 디스크에 남아 있는 활성화 대상의 로컬 로그만 집계합니다. 이미 삭제·회전되었거나 읽기에 실패한 파일은 포함되지 않습니다(실패 파일 수는 하단에 표시). 프로젝트명은 Codex `cwd` 기준으로만 추출되며(`agy` 계열은 `미분류`), 작업 유형과 반복 호출·비캐시 입력 신호는 정확한 판정이 아닌 검토 후보 추정치입니다.
-- **삭제 및 재수집**: `이력 삭제`를 누르면 `history.sqlite` 내용을 `PRAGMA secure_delete=ON; DELETE FROM history; VACUUM`으로 비웁니다. 원본 로그는 건드리지 않으며, `새로고침`을 누르거나 이력 창을 다시 열면 디스크에 남아 있는 원본 로그를 다시 읽습니다.
+- **삭제 및 재수집**: `이력 삭제`를 누르면 `history.sqlite` 내용을 `PRAGMA secure_delete=ON; DELETE FROM history; DROP TABLE IF EXISTS pulse; VACUUM`으로 비우고 메모리상의 AI 분석 결과와 자동 알림 일정·표시된 알림도 초기화합니다. 원본 로그는 건드리지 않으며, 다음 자동 점검(켜진 경우)이나 `새로고침`, 이력 창을 다시 열 때 디스크에 남아 있는 원본 로그를 다시 읽습니다.
+- **자동 로컬 사용량 알림 (`자동 알림`)**:
+  - 이력 창 상단의 `자동 알림` 버튼에서 설정합니다(초기 설정 완료 후 앱이 실행 중인 동안에만 동작).
+  - **기본값 및 켜기/끄기**: `사용량 요약` 기본값은 `3시간마다`(`끔`, `1`·`3`·`6`·`12`·`24`시간 선택 가능, 직전 알림 이후 오늘 `새 입력 + 출력` 합계가 늘었을 때만 알림)이고, `사용량 급증 시 알림` 기본값은 켜짐입니다. `사용량 요약`을 `끔`으로 두고 급증 알림까지 끄면 자동 알림과 15분 주기 백그라운드 이력 갱신이 모두 멈춥니다.
+  - **급증 기준 및 시각 귀속 추정**: 최근 7일 중 같은 시각까지 기록이 있는 3일 이상의 누계 중앙값과 오늘 누계를 비교합니다. 중앙값의 **2배 이상**이면서 **새 입력 5만 토큰** 또는 **출력 5천 토큰** 이상 더 많을 때 하루 한 번 알립니다. 이력 기록이 작업 시각 기준으로 묶이므로 시각별 누계와 비교는 작업 시각 기준 추정치입니다.
+  - **알림 권한 및 개인정보**: 자동 알림이 켜지면 macOS 알림 권한을 요청하며, 거부된 경우 `알림 설정 열기` 버튼으로 시스템 설정의 알림 화면을 열 수 있습니다. 자동 알림은 로컬에서만 동작해 **AI 호출이 없고**, 본문에는 **숫자와 배율만 표시**하며 작업 내용·프롬프트·프로젝트명은 넣지 않습니다. 알림을 클릭하면 이력 창이 열리며 `지금 점검`으로 즉시 확인할 수 있습니다. 백그라운드 점검 중 일부 로그를 읽지 못하면 요약에 누락을 표시하고 급증 판단은 보류합니다.
 - **선택적 AI 연결**: AI를 연결하지 않아도(`연결 안 함` / `연결 건너뛰기`) 이력 조회가 가능합니다. 지원하는 연결 방식은 다음과 같습니다.
   - 로컬 CLI 로그인 사용: `Codex CLI` (`codex`), `Claude Code` (`claude`), `Antigravity CLI` (`agy`)
   - macOS 키체인 API 키 사용: `OpenAI API 키 · Codex CLI`는 로컬 `codex` CLI가 필요하며, 키를 macOS 키체인(`local.sunmoo.TokenTrot` / `openai`)에 보관합니다. API 사용료가 발생하며 `저장한 키 삭제`로 언제든 지울 수 있습니다.
@@ -258,7 +268,7 @@ open -a TokenTrot
   - AI 분석은 자동으로 실행되지 않습니다. `상위 작업 N건 분석`(이전 분석 요청 제외 최대 10건) 또는 항목별 `분석`을 누르면 편집 가능한 미리보기(`TextEditor`)가 열리며, 민감한 내용을 직접 지운 뒤 `분석 요청 보내기`를 눌러야 전송됩니다.
   - 요청을 보내면 편집한 텍스트가 선택한 로컬 CLI를 통해 외부 서비스로 전송되며, 해당 서비스의 사용량 또는 API 요금이 차감됩니다.
   - 분석이 끝나면 핵심 요약과 권장 행동 한 줄이 상단 카드에 표시되며 `상세 보기`에서 근거, 한계, CLI 보고 사용량을 확인할 수 있습니다. 진행 중인 분석은 창을 닫아도 계속되며, 결과는 디스크에 저장하지 않고 앱을 종료하거나 `결과 닫기`로 닫을 때까지만 메모리에 유지됩니다.
-  - 전송 전 `완료 알림에 권장 행동 한 줄 표시`를 선택하면 수동 분석 완료 시 macOS 한 줄 알림을 받을 수 있습니다. 알림에 작업 내용이 포함될 수 있으며, 이 설정은 앱을 다시 시작하면 꺼집니다.
+  - 전송 전 `완료 알림에 권장 행동 한 줄 표시`를 선택하면 수동 AI 분석 완료 시 macOS 한 줄 알림을 받을 수 있습니다. 이 알림은 자동 로컬 사용량 알림과 별개이며, 수동 분석을 보낸 경우에만 동작하고 작업 내용이 포함될 수 있으며 앱을 다시 시작하면 꺼집니다.
   - 호출 시 `0700` 임시 디렉터리, 제한된 환경 변수, 읽기 전용·도구 비활성화·임시 세션 플래그(지원 범위 내), 120초 제한 시간을 적용하지만, Antigravity 계획 모드에서는 도구로 추가 파일을 읽을 수 있으며 CLI 버전이나 설정에 따라 자체 지침이 추가되거나 대화 기록이 저장될 수 있습니다.
 
 ### 로그인 자동 실행
@@ -294,8 +304,8 @@ open -a TokenTrot
 - **원본 로그 읽기 전용**: 기존 세션 파일은 수정하지 않습니다. SQLite DB는 읽기 전용으로 열고, Codex `.jsonl` 로그는 로컬에서 순차 읽기만 수행합니다.
 - **로컬 저장 및 네트워크 동작**:
   - **메뉴 막대 미터**는 네트워크 통신을 하지 않으며 대화 본문을 저장하지 않습니다.
-  - **사용 이력**(소스 빌드)은 `~/Library/Application Support/TokenTrot/history.sqlite`에 토큰 수, 도구 이름·횟수, 모델·프로젝트명, 요청 첫 줄 일부(최대 120자)를 로컬 캐시로 저장합니다. 기본 정규식 치환만으로 모든 민감 정보가 제거되지는 않습니다.
-  - **AI 분석**(소스 빌드)은 자동으로 실행되지 않으며, 연결을 설정하고 편집 미리보기를 검토한 뒤 `분석 요청 보내기`를 눌렀을 때만 선택한 로컬 CLI를 통해 외부로 데이터를 전송합니다. 분석 결과는 앱 종료 또는 닫기 전까지만 메모리에 보관하며, 선택적 완료 알림에는 작업 내용이 보일 수 있고 앱 재시작 시 꺼집니다. 선택적 OpenAI API 키는 `UserDefaults`나 SQLite가 아닌 macOS 키체인에 저장됩니다.
+  - **사용 이력 및 자동 알림**(소스 빌드)은 네트워크 통신이나 AI 호출 없이 로컬에서만 동작합니다. 자동 알림이 켜진 상태로 앱이 실행되는 동안 15분마다 `~/Library/Application Support/TokenTrot/history.sqlite`를 갱신하며(자동 점검에는 요청 발췌나 도구 이름을 저장하지 않음), 자동 알림 배너에는 숫자 요약과 배율만 표시하고 작업 문구는 넣지 않습니다.
+  - **AI 분석**(소스 빌드)은 자동으로 실행되지 않으며, 연결을 설정하고 편집 미리보기를 검토한 뒤 `분석 요청 보내기`를 눌렀을 때만 선택한 로컬 CLI를 통해 외부로 데이터를 전송합니다. 분석 결과는 앱 종료 또는 닫기 전까지만 메모리에 보관하며, 선택적 수동 완료 알림은 자동 사용량 알림과 별개로 동작하고 작업 내용이 보일 수 있으며 앱 재시작 시 꺼집니다. 선택적 OpenAI API 키는 `UserDefaults`나 SQLite가 아닌 macOS 키체인에 저장됩니다.
 - **읽는 로컬 경로**:
   - `~/.gemini/antigravity-cli/conversations/*.db` (`agy CLI · 직접 실행`)
   - `~/.gemini/antigravity/conversations/*.db` (`Antigravity`)

@@ -139,19 +139,20 @@ func agyHistory(_ path:String, _ id:String, _ source:Int) throws -> [Usage] {
 struct HistoryStore {
     var root=URL(fileURLWithPath:NSHomeDirectory())
     var file:URL { root.appendingPathComponent("Library/Application Support/TokenTrot/history.sqlite") }
-    func load(_ enabled:[Bool], clear:Bool=false) throws -> ([Usage],Int) {
+    func load(_ enabled:[Bool], clear:Bool=false, numericOnly:Bool=false) throws -> ([Usage],Int) {
         let fm=FileManager.default
         try fm.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         var db:OpaquePointer?, get:OpaquePointer?, put:OpaquePointer?
         defer { sqlite3_finalize(get); sqlite3_finalize(put); sqlite3_close(db) }
+        let table=numericOnly ? "pulse" : "history"
         guard sqlite3_open(file.path,&db)==SQLITE_OK,
-              sqlite3_exec(db,"CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY, stamp TEXT, records BLOB)",nil,nil,nil)==SQLITE_OK else { throw HistoryError.database }
+              sqlite3_exec(db,"CREATE TABLE IF NOT EXISTS \(table)(id TEXT PRIMARY KEY, stamp TEXT, records BLOB)",nil,nil,nil)==SQLITE_OK else { throw HistoryError.database }
         if clear {
-            guard sqlite3_exec(db,"PRAGMA secure_delete=ON; DELETE FROM history; VACUUM",nil,nil,nil)==SQLITE_OK else { throw HistoryError.database }
+            guard sqlite3_exec(db,"PRAGMA secure_delete=ON; DELETE FROM history; DROP TABLE IF EXISTS pulse; VACUUM",nil,nil,nil)==SQLITE_OK else { throw HistoryError.database }
             return ([],0)
         }
-        guard sqlite3_prepare_v2(db,"SELECT stamp FROM history WHERE id=?",-1,&get,nil)==SQLITE_OK,
-              sqlite3_prepare_v2(db,"INSERT OR REPLACE INTO history VALUES(?,?,?)",-1,&put,nil)==SQLITE_OK else { throw HistoryError.database }
+        guard sqlite3_prepare_v2(db,"SELECT stamp FROM \(table) WHERE id=?",-1,&get,nil)==SQLITE_OK,
+              sqlite3_prepare_v2(db,"INSERT OR REPLACE INTO \(table) VALUES(?,?,?)",-1,&put,nil)==SQLITE_OK else { throw HistoryError.database }
         let copy=unsafeBitCast(-1,to:sqlite3_destructor_type.self)
         var seen=Set<String>(), failures=0
         for (kind,dir) in logRoots.enumerated() where enabled[kind] {
@@ -175,7 +176,10 @@ struct HistoryStore {
                 do {
                     let short=String(id.prefix(8))
                     let rows=try autoreleasepool { try kind==2 ? codexHistory(path,short) : agyHistory(path,short,kind) }
-                    let data=try JSONEncoder().encode(rows)
+                    let stored=numericOnly ? rows.map {
+                        Usage(date:$0.date,source:$0.source,session:"",input:$0.input,output:$0.output,cached:$0.cached)
+                    } : rows
+                    let data=try JSONEncoder().encode(stored)
                     sqlite3_reset(put); sqlite3_bind_text(put,1,id,-1,copy); sqlite3_bind_text(put,2,stamp,-1,copy)
                     _=data.withUnsafeBytes{ sqlite3_bind_blob(put,3,$0.baseAddress,Int32($0.count),copy) }
                     guard sqlite3_step(put)==SQLITE_DONE else { throw HistoryError.database }
@@ -184,7 +188,7 @@ struct HistoryStore {
         }
         var query:OpaquePointer?
         defer { sqlite3_finalize(query) }
-        guard sqlite3_prepare_v2(db,"SELECT records FROM history",-1,&query,nil)==SQLITE_OK else { throw HistoryError.database }
+        guard sqlite3_prepare_v2(db,"SELECT records FROM \(table)",-1,&query,nil)==SQLITE_OK else { throw HistoryError.database }
         var result=[Usage]()
         while true {
             let rc=sqlite3_step(query)
