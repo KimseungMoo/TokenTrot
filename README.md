@@ -16,6 +16,17 @@ A lightweight macOS menu bar app that displays today's AI token usage and recent
 
 ## Install and Run
 
+Downloads and extracts `TokenTrot-main` into the current directory without requiring Git (requires Xcode Command Line Tools, `xcode-select --install`):
+
+```bash
+curl -fL https://github.com/KimseungMoo/TokenTrot/archive/refs/heads/main.tar.gz | tar -xz
+cd TokenTrot-main
+bash build.sh
+open TokenTrot.app
+```
+
+Alternative with `git clone`:
+
 ```bash
 git clone https://github.com/KimseungMoo/TokenTrot.git
 cd TokenTrot
@@ -73,7 +84,7 @@ Settings are saved locally in `UserDefaults` under `local.sunmoo.TokenTrot`.
 - **Uninstall**:
   1. Turn off `로그인 시 TokenTrot 실행` in Settings if enabled.
   2. Quit TokenTrot.
-  3. Delete `TokenTrot.app` (or the cloned `TokenTrot` directory).
+  3. Delete `TokenTrot.app` (or the extracted `TokenTrot-main` / cloned `TokenTrot` directory).
   4. Optionally remove saved preferences:
      ```bash
      defaults delete local.sunmoo.TokenTrot
@@ -107,6 +118,17 @@ Settings are saved locally in `UserDefaults` under `local.sunmoo.TokenTrot`.
   ```
 
 ### 설치 및 실행
+
+Git 없이 현재 폴더에 `TokenTrot-main`을 내려받아 압축을 풀고 바로 빌드합니다 (Xcode Command Line Tools 필요, `xcode-select --install`):
+
+```bash
+curl -fL https://github.com/KimseungMoo/TokenTrot/archive/refs/heads/main.tar.gz | tar -xz
+cd TokenTrot-main
+bash build.sh
+open TokenTrot.app
+```
+
+`git clone`을 사용하는 경우:
 
 ```bash
 git clone https://github.com/KimseungMoo/TokenTrot.git
@@ -165,7 +187,7 @@ open TokenTrot.app
 - **제거**:
   1. 로그인 자동 실행을 켰다면 `설정…`에서 먼저 끕니다.
   2. TokenTrot을 종료합니다.
-  3. `TokenTrot.app` 또는 클론한 `TokenTrot` 폴더를 삭제합니다.
+  3. `TokenTrot.app` 또는 압축을 푼 `TokenTrot-main`(클론한 경우 `TokenTrot`) 폴더를 삭제합니다.
   4. 저장된 설정까지 지우려면 아래 명령을 실행합니다.
      ```bash
      defaults delete local.sunmoo.TokenTrot
