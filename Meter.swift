@@ -1,3 +1,4 @@
+import SwiftUI
 import Cocoa
 import SQLite3
 
@@ -33,7 +34,7 @@ struct Wire {
         }
     }
 }
-func agy(_ path:String, _ start:Int) -> Int? {
+func agy(_ path:String, _ start:Int, _ metric:Int) -> Int? {
     var db:OpaquePointer?, stmt:OpaquePointer?
     defer { sqlite3_finalize(stmt); sqlite3_close(db) }
     guard sqlite3_open_v2(FileManager.default.fileExists(atPath:path+"-wal") ? path : URL(fileURLWithPath:path).absoluteString+"?immutable=1",&db,SQLITE_OPEN_READONLY | SQLITE_OPEN_URI,nil) == SQLITE_OK else { return nil }
@@ -52,7 +53,11 @@ func agy(_ path:String, _ start:Int) -> Int? {
         guard rc == SQLITE_ROW else { return nil }
         let row = blob(stmt)
         guard let info = row.bytes[1], let usage = Wire(info).bytes[4],
-              let count = Wire(usage).numbers[3], let ids = row.bytes[2] else { continue }
+              let ids = row.bytes[2] else { continue }
+        let fields = Wire(usage).numbers
+        let input = (fields[2] ?? 0) + (fields[5] ?? 0)
+        let output = fields[3] ?? 0
+        let count = [output,input,input+output][metric]
         var index = 0
         for (i,b) in ids.prefix(5).enumerated() {
             index |= Int(b & 127) << (7*i)
@@ -68,6 +73,8 @@ func agy(_ path:String, _ start:Int) -> Int? {
 
 typealias Object = [String:Any]
 final class Reader {
+    let options:Options
+    init(_ options:Options = Options()) { self.options=options }
     let fm = FileManager.default
     let home = NSHomeDirectory()
     var cache = [String:(Date,Int)]()
@@ -90,8 +97,10 @@ final class Reader {
             guard let obj = try? JSONSerialization.jsonObject(with:line) as? Object,
                   let payload = obj["payload"] as? Object, payload["type"] as? String == "token_count",
                   let info = payload["info"] as? Object, let total = info["total_token_usage"] as? Object,
-                  let n = total["output_tokens"] as? Int, let ts = obj["timestamp"] as? String,
+                  let output = total["output_tokens"] as? Int, let ts = obj["timestamp"] as? String,
                   let date = fmt.date(from:ts) ?? ISO8601DateFormatter().date(from:ts) else { continue }
+            let input = total["input_tokens"] as? Int ?? 0
+            let n = [output,input,input+output][options.metric]
             if Int(date.timeIntervalSince1970) >= day { sum += n >= last ? n-last : n }
             last=n
         }
@@ -107,6 +116,7 @@ final class Reader {
         var totals = [0,0,0,0]
         var seen = Set<String>()
         for (kind,dir) in [".gemini/antigravity-cli/conversations",".gemini/antigravity/conversations",".codex/sessions","Library/Application Support/orca/agy-sessions"].enumerated() {
+            guard options.enabled[kind] else { continue }
             let root = home+"/"+dir
             guard let files = fm.enumerator(atPath:root) else { continue }
             for case let name as String in files where name.hasSuffix(kind==2 ? ".jsonl" : ".db") {
@@ -118,7 +128,7 @@ final class Reader {
                 var date = modified(path)
                 if kind != 2 { date=max(date,modified(path+"-wal")) }
                 guard date >= start else { continue }
-                if cache[path]?.0 != date, let value = kind==2 ? codex(path) : agy(path,day) {
+                if cache[path]?.0 != date, let value = kind==2 ? codex(path) : agy(path,day,options.metric) {
                     cache[path]=(date,value)
                 }
                 guard let value = cache[path]?.1 else { continue }
@@ -156,7 +166,33 @@ func horse(_ frame:Int) -> NSImage {
 
 final class Meter:NSObject {
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
-    let reader=Reader()
+    let prefs=Preferences()
+    lazy var reader=Reader(prefs.options)
+    var polling:Timer?
+    lazy var window:NSWindow = {
+        let panel = NSWindow(contentViewController:NSHostingController(rootView:SettingsView(prefs:prefs)))
+        panel.title="TokenTrot 설정"
+        panel.styleMask=[.titled,.closable]
+        panel.isReleasedWhenClosed=false
+        panel.center()
+        return panel
+    }()
+    @objc func showSettings() {
+        NSApp.activate(ignoringOtherApps:true)
+        window.makeKeyAndOrderFront(nil)
+    }
+    func configure() {
+        polling?.invalidate()
+        timer?.invalidate()
+        timer=nil
+        item.button?.image=frames[0]
+        if reader.options.enabled != prefs.options.enabled || reader.options.metric != prefs.options.metric {
+            history.removeAll()
+            reader=Reader(prefs.options)
+        }
+        poll()
+        polling=Timer.scheduledTimer(withTimeInterval:Double(prefs.options.interval),repeats:true) { [weak self] _ in self?.poll() }
+    }
     let frames=(0...4).map(horse)
     var history=[(Date,Int)]()
     var speed=0.0
@@ -171,33 +207,38 @@ final class Meter:NSObject {
             menu.addItem(row)
         }
         menu.addItem(.separator())
+        menu.addItem(withTitle:"설정…",action:#selector(showSettings),keyEquivalent:",").target=self
         menu.addItem(withTitle:"TokenTrot 종료",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         item.menu=menu
         item.button?.imagePosition = .imageLeading
         item.button?.font = .monospacedDigitSystemFont(ofSize:12,weight:.medium)
         item.button?.image=frames[0]
         rows[0].title="오늘 출력량 확인 중…"
-        poll()
-        Timer.scheduledTimer(withTimeInterval:2,repeats:true) { _ in self.poll() }
+        prefs.changed = { [weak self] in self?.configure() }
+        configure()
     }
     func poll() {
         guard !busy else { return }
         busy=true
+        let current=reader
         DispatchQueue.global(qos:.utility).async {
-            let values=self.reader.sample()
+            let values=current.sample()
             DispatchQueue.main.async {
                 self.busy=false
+                guard current === self.reader else { self.poll(); return }
                 self.update(values)
             }
         }
     }
     func update(_ v:[Int]) {
+        let o=prefs.options
+        let seconds=Double(o.window)
         let now=Date(), total=v.reduce(0,+)
-        history.removeAll { now.timeIntervalSince($0.0)>10.8 || $0.1>total }
+        history.removeAll { now.timeIntervalSince($0.0)>seconds+0.5 || $0.1>total }
         history.append((now,total))
-        speed=Double(total-history[0].1)/10
-        if speed>0 && timer==nil {
-            timer=Timer.scheduledTimer(withTimeInterval:0.08,repeats:true) { _ in
+        speed=Double(total-history[0].1)/seconds
+        if speed>0 && o.motion>0 && timer==nil {
+            timer=Timer.scheduledTimer(withTimeInterval:0.08/o.motion,repeats:true) { _ in
                 self.phase += min(1,0.22+sqrt(self.speed)/12)
                 self.item.button?.image=self.frames[1+Int(self.phase)%4]
             }
@@ -207,15 +248,31 @@ final class Meter:NSObject {
         }
         let rate=String(format:"%.1f",speed)
         let amount=total<10000 ? total.formatted() : String(format:"%.1fk",Double(total)/1000)
-        item.button?.title = speed>0 ? " \(rate) t/s" : " "+amount
-        let titles=["오늘 출력  ·  \(total.formatted()) 토큰","Orca · agy    \(v[3].formatted())","agy CLI · 직접 실행    \(v[0].formatted())","Antigravity    \(v[1].formatted())","Codex    \(v[2].formatted())","최근 10초 평균    \(rate) 토큰/초","추론 포함  ·  로컬 기록 기준"]
-        for (row,title) in zip(rows,titles) { row.title=title }
-        item.button?.toolTip=titles[0]+"\n"+titles[4]
+        let perSecond="\(rate) t/s"
+        let label=[speed>0 ? perSecond : amount,amount,perSecond,amount+" · "+perSecond,""][o.format]
+        item.button?.title = label.isEmpty ? "" : " "+label
+        let heading=o.enabled.contains(true) ? "오늘 \(metrics[o.metric])  ·  \(total.formatted()) 토큰" : "설정에서 집계 대상을 선택하세요"
+        let average="최근 \(o.window)초 평균    \(rate) 토큰/초"
+        rows[0].title=heading
+        for (row,i) in [3,0,1,2].enumerated() {
+            rows[row+1].title=sources[i]+"    "+(o.enabled[i] ? v[i].formatted() : "끔")
+        }
+        rows[5].title=average
+        rows[6].title=["추론 포함","캐시 읽기 포함","입력 + 출력"][o.metric]+"  ·  로컬 기록 기준"
+        item.button?.toolTip=heading+"\n"+average
     }
 }
-if CommandLine.arguments.contains("--check") { print(Reader().sample()); exit(0) }
-let app=NSApplication.shared
-app.setActivationPolicy(.accessory)
-let meter=Meter()
-meter.start()
-app.run()
+@main
+struct TokenTrot {
+    static func main() {
+        if CommandLine.arguments.contains("--check") { print(Reader(.load()).sample()); return }
+        let app=NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let meter=Meter()
+        meter.start()
+        if CommandLine.arguments.contains("--settings") {
+            DispatchQueue.main.async { meter.showSettings() }
+        }
+        withExtendedLifetime(meter) { app.run() }
+    }
+}

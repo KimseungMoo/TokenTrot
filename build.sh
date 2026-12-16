@@ -13,6 +13,6 @@ cat > "$dest/Info.plist" <<'XML'
 <key>LSUIElement</key><true/>
 </dict></plist>
 XML
-swiftc -O Meter.swift -o "$dest/MacOS/TokenTrot"
+swiftc -O Meter.swift Settings.swift -o "$dest/MacOS/TokenTrot"
 codesign --force -s - TokenTrot.app
 "$dest/MacOS/TokenTrot" --check
