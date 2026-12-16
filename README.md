@@ -9,14 +9,29 @@ A lightweight macOS menu bar app that displays today's AI token usage and recent
 ## Requirements
 
 - macOS (macOS 13 or later for `SMAppService` login items and grouped SwiftUI settings)
-- Xcode Command Line Tools (`swiftc`, `codesign`):
-  ```bash
-  xcode-select --install
-  ```
+- Homebrew (for installing the prebuilt universal app without needing a source build)
+- Xcode Command Line Tools (`swiftc`, `codesign`): required to build from source (`xcode-select --install`)
 
 ## Install and Run
 
-Downloads and extracts `TokenTrot-main` into the current directory without requiring Git (requires Xcode Command Line Tools, `xcode-select --install`):
+### Homebrew (Recommended)
+
+Installs the prebuilt universal app without needing a source build. Running `brew trust KimseungMoo/tap` is a one-time setup for this tap:
+
+```bash
+brew tap KimseungMoo/tap
+brew trust KimseungMoo/tap
+brew install --cask KimseungMoo/tap/token-trot
+open -a TokenTrot
+```
+
+> Note: The prebuilt app is ad-hoc signed and not notarized. On first launch, macOS Gatekeeper may block it; if so, allow it in **System Settings > Privacy & Security** and open it again.
+
+### Build from Source (Alternative)
+
+Requires Xcode Command Line Tools (`xcode-select --install`).
+
+Downloads and extracts `TokenTrot-main` into the current directory without requiring Git:
 
 ```bash
 curl -fL https://github.com/KimseungMoo/TokenTrot/archive/refs/heads/main.tar.gz | tar -xz
@@ -84,7 +99,11 @@ Settings are saved locally in `UserDefaults` under `local.sunmoo.TokenTrot`.
 - **Uninstall**:
   1. Turn off `로그인 시 TokenTrot 실행` in Settings if enabled.
   2. Quit TokenTrot.
-  3. Delete `TokenTrot.app` (or the extracted `TokenTrot-main` / cloned `TokenTrot` directory).
+  3. If installed via Homebrew:
+     ```bash
+     brew uninstall --cask KimseungMoo/tap/token-trot
+     ```
+     If built from source, delete `TokenTrot.app` (or the extracted `TokenTrot-main` / cloned `TokenTrot` directory).
   4. Optionally remove saved preferences:
      ```bash
      defaults delete local.sunmoo.TokenTrot
@@ -112,14 +131,29 @@ Settings are saved locally in `UserDefaults` under `local.sunmoo.TokenTrot`.
 ### 요구 사항
 
 - macOS (로그인 항목 `SMAppService` 및 그룹형 설정 화면 사용을 위해 macOS 13 이상 권장)
-- Xcode Command Line Tools (`swiftc`, `codesign`):
-  ```bash
-  xcode-select --install
-  ```
+- Homebrew (소스 빌드 없이 사전 빌드된 유니버설 앱 설치용)
+- Xcode Command Line Tools (`swiftc`, `codesign`): 소스에서 직접 빌드할 때 필요 (`xcode-select --install`)
 
 ### 설치 및 실행
 
-Git 없이 현재 폴더에 `TokenTrot-main`을 내려받아 압축을 풀고 바로 빌드합니다 (Xcode Command Line Tools 필요, `xcode-select --install`):
+#### Homebrew로 설치 (권장)
+
+소스 빌드 없이 사전 빌드된 유니버설 앱을 설치합니다. `brew trust KimseungMoo/tap`은 이 탭에 대해 처음 한 번만 설정하면 됩니다.
+
+```bash
+brew tap KimseungMoo/tap
+brew trust KimseungMoo/tap
+brew install --cask KimseungMoo/tap/token-trot
+open -a TokenTrot
+```
+
+> 안내: 사전 빌드 앱은 임시(ad-hoc) 서명되어 있으며 Apple 공증(notarization)을 받지 않았습니다. 최초 실행 시 macOS Gatekeeper 경고가 뜨면 **시스템 설정 > 개인정보 보호 및 보안**에서 실행을 허용한 뒤 다시 열어 주세요.
+
+#### 소스에서 빌드 (대안)
+
+Xcode Command Line Tools(`xcode-select --install`)가 필요합니다.
+
+Git 없이 현재 폴더에 `TokenTrot-main`을 내려받아 압축을 풀고 바로 빌드합니다.
 
 ```bash
 curl -fL https://github.com/KimseungMoo/TokenTrot/archive/refs/heads/main.tar.gz | tar -xz
@@ -187,7 +221,11 @@ open TokenTrot.app
 - **제거**:
   1. 로그인 자동 실행을 켰다면 `설정…`에서 먼저 끕니다.
   2. TokenTrot을 종료합니다.
-  3. `TokenTrot.app` 또는 압축을 푼 `TokenTrot-main`(클론한 경우 `TokenTrot`) 폴더를 삭제합니다.
+  3. Homebrew로 설치한 경우 아래 명령을 실행합니다.
+     ```bash
+     brew uninstall --cask KimseungMoo/tap/token-trot
+     ```
+     소스에서 빌드한 경우 `TokenTrot.app` 또는 압축을 푼 `TokenTrot-main`(클론한 경우 `TokenTrot`) 폴더를 삭제합니다.
   4. 저장된 설정까지 지우려면 아래 명령을 실행합니다.
      ```bash
      defaults delete local.sunmoo.TokenTrot
