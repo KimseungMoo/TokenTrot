@@ -1,71 +1,73 @@
 <div align="center">
 
-<img src="docs/images/app-icon.png" alt="TokenTrot 앱 아이콘" width="96" />
+<img src="docs/images/app-icon.png" alt="TokenTrot App Icon" width="96" />
 
 # TokenTrot
 
-**macOS 메뉴 막대에서 AI 토큰 사용량과 실시간 속도를 달리는 말과 함께 확인하고, 로컬 이력·급증 알림·절감 진단까지 한 번에 보는 초경량 네이티브 앱**
+**A lightweight native macOS menu bar app that tracks your AI token usage and live tokens-per-second alongside a running horse — with local history, spike alerts, and on-device diagnostics.**
 
-[![macOS](https://img.shields.io/badge/macOS%2013%2B-Homebrew%20지원-16263E?style=flat-square)](https://github.com/KimseungMoo/homebrew-tap)
-[![Native Swift](https://img.shields.io/badge/Swift%20%2B%20SwiftUI-외부%20패키지%200개-F05138?style=flat-square)](#방법-2-스크립트-한-줄-소스-빌드-git-없이)
-[![Local First](https://img.shields.io/badge/Privacy-로컬%20로그%20전용-2E6B52?style=flat-square)](#보안-및-프라이버시)
-[![English](https://img.shields.io/badge/Language-한국어%20%7C%20English-4B5563?style=flat-square)](#english-summary)
+[![macOS](https://img.shields.io/badge/macOS%2013%2B-Homebrew-16263E?style=flat-square)](https://github.com/KimseungMoo/homebrew-tap)
+[![Native Swift](https://img.shields.io/badge/Swift%20%2B%20SwiftUI-Zero%20Dependencies-F05138?style=flat-square)](#option-2-one-line-source-build-no-git-required)
+[![Local First](https://img.shields.io/badge/Privacy-Local%20Logs%20Only-2E6B52?style=flat-square)](#privacy--security)
+[![Korean](https://img.shields.io/badge/Language-English%20%7C%20한국어-4B5563?style=flat-square)](#한국어-요약)
 
 <br />
 
-![TokenTrot 사용 이력 및 로컬 자동 진단 화면](docs/images/history.png)
+![TokenTrot Usage History and AI Analysis](docs/images/history-en.png)
 
 </div>
 
 ---
 
-## 왜 TokenTrot인가요?
+## Why TokenTrot?
 
-AI 코딩 도구를 여러 개 띄워 작업하다 보면 오늘 토큰을 얼마나 썼는지, 어떤 작업에서 새 입력(비캐시)이 몰렸는지 놓치기 쉽습니다. **TokenTrot**은 외부 패키지 없이 macOS 기본 프레임워크(`SwiftUI`, `Charts`, `Cocoa`, `SQLite3`, `UserNotifications`, `ServiceManagement`)만으로 만든 **초경량 메뉴 막대 앱**입니다.
+When running multiple AI coding tools at once, it is easy to lose track of how many tokens you burned today or which tasks caused uncached input spikes. **TokenTrot** is built natively with macOS frameworks (`SwiftUI`, `Charts`, `Cocoa`, `SQLite3`, `UserNotifications`, `ServiceManagement`) and **zero third-party dependencies**.
 
-- **메뉴 막대에서 한눈에 확인**: 실시간 출력 속도(`t/s`)와 오늘 누계 토큰을 달리는 말 애니메이션과 함께 보여 줍니다. 활성 상태에서는 속도, 대기 중에는 오늘 누계로 자동 전환됩니다.
-- **로컬 SQLite 사용 이력과 일별 차트**: 오늘·7일·30일·전체 기간별로 **새 입력(비캐시)**, 전체, 출력 토큰과 캐시 적중률을 집계하고 작업·프로젝트·모델·유형·세션·서비스별로 묶어 검색할 수 있습니다.
-- **무료 로컬 자동 진단과 급증 알림**: 외부 AI 호출이나 비용 없이 이 Mac 안에서 캐시율·세션 누적·상위 편중·도구 반복 패턴을 진단하고, 평소보다 토큰 사용이 급증하면 알림으로 알려 줍니다.
-- **선택적 AI 심층 분석**: 원할 때만 로컬 구독 CLI(`Codex`, `Claude Code`, `Antigravity`)나 OpenAI API 키를 연결해, 전송 전 편집 가능한 미리보기를 확인한 뒤 분석을 요청할 수 있습니다.
+- **Glanceable Menu Bar Meter**: Displays live output speed (`t/s`) and today's total next to an animated running horse. Auto-switches between live speed while active and today's total when idle.
+- **Local SQLite History & Daily Charts**: Inspect usage across Today, 7 Days, 30 Days, or All Time by **Uncached Input**, **Total**, or **Output**, with cache hit rate, grouping (Task, Project, Model, Category, Session, Service), and search.
+- **Free On-Device Diagnostics & Spike Alerts**: Runs locally with zero AI calls or cost to flag low cache rates, long session accumulation, top-task concentration, and repeated tool loops — plus automatic digest and spike notifications.
+- **Opt-In AI Deep Analysis**: Optionally connect an existing local CLI (`Codex`, `Claude Code`, `Antigravity`) or an OpenAI API key stored in macOS Keychain, always with an editable preview before anything is sent.
+
+> Note: In-app menu and UI labels are currently in Korean (English screenshots below are localized previews; Korean UI screenshots are included in the [Korean section](#한국어-요약)).
 
 ---
 
-## 화면 미리보기
+## Screenshots
 
 <table>
   <tr>
     <td width="60%" valign="top">
-      <strong>사용 이력 · 일별 차트 · 로컬 자동 진단 (<code>⌘H</code>)</strong><br />
-      <sub>기간별 새 입력/전체/출력 집계, 캐시율, 작업 상세 조회, 로컬 무료 진단 및 선택적 AI 분석</sub>
+      <strong>Usage History, Daily Chart &amp; Local Diagnostics (<code>⌘H</code>)</strong><br />
+      <sub>Uncached input / total / output metrics, cache hit rate, task details, on-device diagnostics, and opt-in AI analysis</sub>
       <br /><br />
-      <img src="docs/images/history.png" alt="TokenTrot 사용 이력 및 AI 분석 화면" />
+      <img src="docs/images/history-en.png" alt="TokenTrot usage history and AI analysis window (English preview)" />
     </td>
     <td width="40%" valign="top">
-      <strong>메뉴 막대 및 집계 설정 (<code>⌘,</code>)</strong><br />
-      <sub>소스별 집계 켜기/끄기, 토큰 기준, 갱신 주기, 표시 형식, 말 속도, 로그인 시 자동 실행</sub>
+      <strong>Menu Bar &amp; Source Settings (<code>⌘,</code>)</strong><br />
+      <sub>Per-source toggles, token metric, refresh interval, menu bar format, horse speed, and launch at login</sub>
       <br /><br />
-      <img src="docs/images/settings.png" alt="TokenTrot 설정 화면" />
+      <img src="docs/images/settings-en.png" alt="TokenTrot settings window (English preview)" />
     </td>
   </tr>
 </table>
 
-### 지원 도구 및 주요 옵션
+### Supported Sources & Options
 
-| 항목 | 지원 내용 |
+| Category | Details |
 | --- | --- |
-| **집계 대상 (4종)** | `Orca · agy`, `agy CLI · 직접 실행`, `Antigravity`, `Codex` (개별 켜기/끄기) |
-| **토큰 기준** | `출력` *(기본, 추론 포함)* · `입력` *(캐시 읽기 포함)* · `전체` *(입력 + 출력)* |
-| **메뉴 막대 표시 형식** | `자동 전환` *(기본)* · `오늘 누계` · `초당 토큰` · `누계와 속도` · `말만 표시` |
-| **자동 로컬 알림** | 사용량 요약 (`끄기` / `1·3·6·12·24시간`, 기본 `3시간`) · 사용량 급증 감지 *(기본 켜짐)* |
-| **분석 방식 (선택)** | `로컬 자동 진단 (무료)` · `Codex CLI` · `Claude Code` · `Antigravity CLI` · `OpenAI API 키` |
+| **Tracked Sources (4)** | `Orca · agy`, `agy CLI`, `Antigravity`, `Codex` (individually toggleable) |
+| **Token Metrics** | `Output` *(default, includes reasoning)* · `Input` *(includes cache reads)* · `Total` *(input + output)* |
+| **Menu Bar Formats** | `Auto-switch` *(default)* · `Today's Total` · `Tokens/sec` · `Total + Rate` · `Horse Only` |
+| **Automatic Local Alerts** | Usage digest (`Off` / `1·3·6·12·24h`, default `3h`) · Usage spike detection *(on by default)* |
+| **Analysis Providers (Opt-In)** | `Local On-Device (Free)` · `Codex CLI` · `Claude Code` · `Antigravity CLI` · `OpenAI API Key` |
 
 ---
 
-## 가장 쉬운 설치 방법 (macOS 13+)
+## Quick Install (macOS 13+)
 
-### 방법 1: Homebrew로 30초 설치 *(추천)*
+### Option 1: Install via Homebrew in 30 Seconds *(Recommended)*
 
-빌드 도구 없이 유니버설(`Apple Silicon` + `Intel`) 앱을 바로 설치합니다. `brew trust KimseungMoo/tap`은 최초 1회만 실행하면 됩니다.
+Installs the prebuilt universal (`Apple Silicon` + `Intel`) app with no build tools required. `brew trust KimseungMoo/tap` is a one-time setup for this tap.
 
 ```bash
 brew tap KimseungMoo/tap
@@ -75,17 +77,17 @@ open -a TokenTrot
 ```
 
 > [!NOTE]
-> 사전 빌드 앱은 ad-hoc 서명(미공증) 상태입니다. 처음 실행할 때 macOS Gatekeeper가 차단하면 **시스템 설정 > 개인정보 보호 및 보안** 하단에서 `확인 없이 열기`를 누른 뒤 다시 실행하세요.
+> The prebuilt app is ad-hoc signed and not notarized. If macOS Gatekeeper blocks the first launch, click **Open Anyway** in **System Settings > Privacy & Security** and open it again.
 
-- 업데이트: `brew upgrade --cask KimseungMoo/tap/token-trot`
-- 제거:
+- Upgrade: `brew upgrade --cask KimseungMoo/tap/token-trot`
+- Uninstall:
   ```bash
   brew uninstall --cask KimseungMoo/tap/token-trot
   ```
 
-### 방법 2: 스크립트 한 줄 소스 빌드 *(Git 없이)*
+### Option 2: One-Line Source Build *(No Git Required)*
 
-Xcode Command Line Tools(`xcode-select --install`)가 설치된 환경에서 최신 소스를 바로 빌드해 실행합니다.
+Requires Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
 curl -fL https://github.com/KimseungMoo/TokenTrot/archive/refs/heads/main.tar.gz | tar -xz \
@@ -94,7 +96,7 @@ curl -fL https://github.com/KimseungMoo/TokenTrot/archive/refs/heads/main.tar.gz
   && open TokenTrot.app
 ```
 
-### 방법 3: Git 클론 후 빌드
+### Option 3: Build from Git Clone
 
 ```bash
 git clone https://github.com/KimseungMoo/TokenTrot.git
@@ -103,34 +105,33 @@ bash build.sh
 open TokenTrot.app
 ```
 
-#### 선택 CLI 옵션
+#### Optional CLI Flags
 
-- `TokenTrot.app/Contents/MacOS/TokenTrot --check`: 오늘 집계된 4개 소스별 토큰 수를 출력하고 종료
-- `TokenTrot.app/Contents/MacOS/TokenTrot --history`: 실행과 동시에 사용 이력 및 AI 분석 창 열기
-- `TokenTrot.app/Contents/MacOS/TokenTrot --settings`: 실행과 동시에 설정 창 열기
-
----
-
-## 사용 이력 · 자동 알림 · 선택적 AI 분석
-
-메뉴 막대 아이콘을 클릭해 **`사용 이력 및 AI 분석…` (`⌘H`)**을 열면 상세 대시보드를 볼 수 있습니다.
-
-- **로컬 저장 및 증분 갱신**: 활성 소스의 로컬 로그만 읽어 `~/Library/Application Support/TokenTrot/history.sqlite`(권한 `0700`)에 증분 저장합니다. `이력 삭제`를 누르면 원본 로그를 건드리지 않고 앱 내부 DB와 알림 스케줄만 초기화합니다.
-- **자동 로컬 알림 (`자동 알림`)**:
-  - **사용량 요약**: 기본 3시간마다 오늘의 `새 입력 + 출력`이 이전 알림보다 증가했을 때만 요약 알림을 보냅니다.
-  - **사용량 급증 감지**: 최근 7일 같은 시각까지의 중앙값 대비 **2배 이상**이면서 `새 입력 +50,000` 또는 `출력 +5,000`을 넘으면 하루 최대 1회 알립니다(최소 3일 이상 기록 필요).
-  - 알림에는 수치와 비율만 표시되며 프롬프트나 프로젝트 이름은 포함되지 않습니다. 두 옵션을 모두 끄면 백그라운드 15분 주기 점검도 함께 중단됩니다.
-- **선택적 외부 AI 분석**:
-  - 외부 AI 호출은 사용자가 직접 `상위 작업 N건 분석` 또는 행의 `분석`을 눌렀을 때만 실행됩니다.
-  - 전송 전 편집 가능한 미리보기 창에서 민감한 텍스트를 직접 지운 뒤 보낼 수 있으며, 로컬 CLI는 격리된 `0700` 임시 디렉터리와 120초 타임아웃으로 실행됩니다.
-  - OpenAI API 키를 쓰면 macOS 키체인(`dev.sunmoo.TokenTrot`)에 보관되며 `저장한 키 삭제`로 언제든 지울 수 있습니다.
+- `TokenTrot.app/Contents/MacOS/TokenTrot --check`: Print today's counts for the four sources and exit.
+- `TokenTrot.app/Contents/MacOS/TokenTrot --history`: Launch and open the Usage History & AI Analysis window immediately.
+- `TokenTrot.app/Contents/MacOS/TokenTrot --settings`: Launch and open the Settings window immediately.
 
 ---
 
-## 로그인 시 자동 실행 및 완전 제거
+## Usage History, Automatic Alerts & Opt-In AI Analysis
 
-- **자동 실행**: `설정…` (`⌘,`) 하단의 `로그인 시 TokenTrot 실행`을 켜면 macOS `SMAppService`로 등록됩니다. 앱 위치를 옮기거나 삭제하기 전에 옵션을 먼저 끄세요.
-- **설정 및 로컬 이력까지 완전히 삭제**:
+Click the horse icon in the menu bar and choose **`사용 이력 및 AI 분석…` (`⌘H`)** to open the dashboard.
+
+- **Incremental Local Storage**: Reads local logs for enabled sources only and caches them in `~/Library/Application Support/TokenTrot/history.sqlite` (`0700`). Deleting history wipes only TokenTrot's database and alert schedule without touching original source logs.
+- **Automatic Local Alerts**:
+  - **Usage Digest**: Defaults to every 3 hours and notifies only when today's `uncached input + output` increased since the last alert.
+  - **Spike Detection**: Compares today's cumulative usage up to the current time of day against the prior 7 days (requires at least 3 days of history) and sends at most one alert per day when usage reaches **2x** the median and exceeds it by **50,000** uncached input or **5,000** output tokens.
+  - Notifications show numeric counts and ratios only (no prompts or project names). Turning both alerts off also stops the 15-minute background check.
+- **Opt-In External AI Analysis**:
+  - External AI analysis never runs automatically. Clicking analyze opens an editable preview so you can inspect and redact text before sending.
+  - Local CLIs run in an isolated `0700` temp directory with a 120-second timeout. OpenAI API keys are stored in macOS Keychain (`dev.sunmoo.TokenTrot`) and can be deleted anytime from settings.
+
+---
+
+## Launch at Login & Full Cleanup
+
+- **Launch at Login**: Toggle `로그인 시 TokenTrot 실행` in Settings (`⌘,`) to register via `SMAppService`. Turn it off before moving or deleting `TokenTrot.app`.
+- **Remove Preferences & Local History DB**:
   ```bash
   defaults delete dev.sunmoo.TokenTrot
   rm -rf ~/Library/Application\ Support/TokenTrot
@@ -138,24 +139,22 @@ open TokenTrot.app
 
 ---
 
-## 보안 및 프라이버시
+## Privacy & Security
 
-- **로컬 로그 읽기 전용**: `~/.codex/sessions`, Antigravity·Orca 로컬 세션 기록만 읽기 전용으로 집계하며 원본 로그를 수정하거나 삭제하지 않습니다.
-- **기본 오프라인 동작**: 메뉴 막대 미터, 로컬 사용 이력, 자동 로컬 진단, 급증 알림은 외부 네트워크 요청을 보내지 않습니다.
-- **명시적 전송 원칙**: 사용자가 직접 AI 분석 미리보기를 확인하고 전송을 누른 경우에만 선택한 로컬 CLI 또는 API로 편집된 요약 텍스트가 전달됩니다.
+- **Read-Only Local Logs**: TokenTrot only reads `~/.codex/sessions` and local Antigravity/Orca session logs; it never modifies or deletes upstream logs.
+- **Offline by Default**: Menu bar metering, SQLite history, automatic alerts, and on-device diagnostics make zero network requests.
+- **Explicit Consent for AI Calls**: Edited summary text is sent to an external CLI or API only when you explicitly confirm and submit an analysis request.
 
 ---
 
-## English Summary
+## 한국어 요약
 
 <details>
-<summary>Click to view English overview &amp; quick install</summary>
+<summary>한국어 소개 및 빠른 설치 보기</summary>
 
-**TokenTrot** is a lightweight native macOS menu bar app (`Swift`, `SwiftUI`, `Charts`, `SQLite3`, zero external dependencies) that shows today's AI token usage and live tokens-per-second alongside an animated running horse, plus local usage history, automatic spike/digest alerts, free on-device diagnostics, and optional AI-assisted analysis.
+**TokenTrot**은 macOS 상단 메뉴 막대에서 오늘의 AI 토큰 사용량과 실시간 속도(`t/s`)를 달리는 말 애니메이션과 함께 보여 주고, 로컬 SQLite 사용 이력·일별 차트·무료 온디바이스 진단·급증 알림·선택적 AI 분석까지 제공하는 초경량 네이티브 앱입니다(외부 패키지 0개, macOS 13 이상 지원).
 
-> Note: In-app UI labels are currently in Korean. Requires macOS 13 (Ventura) or later.
-
-### Quick Install via Homebrew (Universal Binary)
+### Homebrew 30초 설치 (유니버설 바이너리)
 
 ```bash
 brew tap KimseungMoo/tap
@@ -164,18 +163,18 @@ brew install --cask KimseungMoo/tap/token-trot
 open -a TokenTrot
 ```
 
-If macOS Gatekeeper blocks the first launch (ad-hoc signed), allow it in **System Settings > Privacy & Security** and open it again.
+처음 실행 시 macOS Gatekeeper 경고가 뜨면 **시스템 설정 > 개인정보 보호 및 보안**에서 `확인 없이 열기`를 누른 뒤 다시 실행하세요.
 
-### Build from Source
+- **집계 대상**: `Orca · agy`, `agy CLI · 직접 실행`, `Antigravity`, `Codex`
+- **프라이버시**: 메뉴 막대 미터, 로컬 이력(`~/Library/Application Support/TokenTrot/history.sqlite`), 자동 알림, 온디바이스 진단은 외부 네트워크 호출 없이 이 Mac 안에서만 동작합니다. 외부 AI 분석은 사용자가 편집 가능한 미리보기를 확인하고 직접 전송할 때만 실행됩니다.
 
-```bash
-git clone https://github.com/KimseungMoo/TokenTrot.git
-cd TokenTrot
-bash build.sh
-open TokenTrot.app
-```
+### 한국어 UI 화면 미리보기
 
-- **Tracked local sources**: `Orca · agy`, `agy CLI`, `Antigravity`, and `Codex`.
-- **Privacy**: Menu bar metering, SQLite history (`~/Library/Application Support/TokenTrot/history.sqlite`), automatic alerts, and local diagnostics run 100% locally with no network calls. External AI analysis is strictly opt-in with an editable preview before sending.
+<table>
+  <tr>
+    <td width="60%" valign="top"><img src="docs/images/history.png" alt="TokenTrot 사용 이력 및 자동 진단 화면 (한국어)" /></td>
+    <td width="40%" valign="top"><img src="docs/images/settings.png" alt="TokenTrot 설정 화면 (한국어)" /></td>
+  </tr>
+</table>
 
 </details>
